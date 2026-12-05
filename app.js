@@ -122,13 +122,56 @@
       catch (x) { chyba.className = 'poznamka chyba'; chyba.textContent = x.message; chyba.hidden = false; tl.disabled = false; heslo.value = ''; heslo.focus(); }
     } },
       el('h1', null, 'Přihlášení'),
-      el('p', { class: 'male' }, 'Stejný e-mail a heslo jako do Objednávky Admin Pro.'),
+      el('p', { class: 'male' }, 'Svůj e-mail a heslo do Objednávek V2 (účet ti založí správce v Nastavení).'),
       chyba,
       el('label', { class: 'pole' }, 'E-mail', email),
       el('label', { class: 'pole' }, 'Heslo', heslo),
-      tl);
+      tl,
+      el('p', { class: 'male' }, el('button', { class: 'odkaz', type: 'button', onclick: obrazPrvni }, 'První spuštění / zapomenuté heslo správce')));
     napln($appka, el('div', { class: 'prihlaseni' }, hlavicka(), f));
     email.focus();
+  }
+
+  // první správce (nebo obnova): jednorázový kód z SQL editoru Supabase – select public.nakup__zalozeni_kod();
+  function obrazPrvni() {
+    uklid();
+    const pole = (typ, ac, extra) => el('input', Object.assign({ type: typ, autocomplete: ac, required: true }, extra || {}));
+    const kod = pole('text', 'off', { maxlength: '20' }), jmeno = pole('text', 'name', { maxlength: '60' }), email = pole('email', 'username');
+    const h1 = pole('password', 'new-password', { minlength: '8', maxlength: '60' }), h2 = pole('password', 'new-password', { minlength: '8', maxlength: '60' });
+    const d1 = pole('password', 'off', { minlength: '12', maxlength: '200' }), d2 = pole('password', 'off', { minlength: '12', maxlength: '200' });
+    const chyba = el('div', { class: 'poznamka chyba', hidden: true });
+    const tl = el('button', { class: 'btn hlavni', type: 'submit' }, 'Založit správce');
+    const ukaz = (t) => { chyba.textContent = t; chyba.hidden = false; };
+    const f = el('form', { class: 'karta', onsubmit: async (e) => {
+      e.preventDefault();
+      chyba.hidden = true;
+      if (h1.value !== h2.value) return ukaz('Hesla k přihlášení se neshodují.');
+      if (d1.value !== d2.value) return ukaz('Druhá hesla se neshodují.');
+      if (d1.value === h1.value) return ukaz('Druhé heslo musí být jiné než heslo k přihlášení.');
+      tl.disabled = true;
+      try {
+        const em = email.value.trim().toLowerCase();
+        await SB.prvni({ kod: kod.value, email: em, jmeno: jmeno.value, heslo: h1.value, heslo2: d1.value });
+        await SB.prihlas(em, h1.value);
+        const v = await SB.rpc('nakup_odemknout', { p_heslo: d1.value });
+        [h1, h2, d1, d2, kod].forEach((x) => { x.value = ''; });
+        if (!v || !v.ok) throw new Error((v && v.chyba) || 'Odemknout se nepovedlo.');
+        await poPrihlaseni();
+        hlaska('Hotovo – jsi správce. Další lidi založíš v Nastavení → Uživatelé.');
+      } catch (x) { ukaz(x.message); tl.disabled = false; }
+    } },
+      el('h1', null, 'První spuštění'),
+      el('p', { class: 'male' }, 'Jen pro majitele. V Supabase → SQL Editor spusť řádek ze souboru prvni_spravce.sql a opiš sem kód, který ukáže (platí 30 minut). Funguje i jako obnova, když správce zapomene hesla.'),
+      chyba,
+      el('label', { class: 'pole' }, 'Kód ze Supabase', kod),
+      el('label', { class: 'pole' }, 'Tvoje jméno', jmeno),
+      el('label', { class: 'pole' }, 'E-mail (k přihlášení)', email),
+      el('label', { class: 'pole' }, 'Heslo k přihlášení (aspoň 8 znaků)', h1), el('label', { class: 'pole' }, 'Heslo k přihlášení ještě jednou', h2),
+      el('label', { class: 'pole' }, 'Druhé heslo k cenám a zákazníkům (aspoň 12 znaků, jiné)', d1), el('label', { class: 'pole' }, 'Druhé heslo ještě jednou', d2),
+      tl,
+      el('p', { class: 'male' }, el('button', { class: 'odkaz', type: 'button', onclick: () => obrazPrihlaseni() }, 'Zpět na přihlášení')));
+    napln($appka, el('div', { class: 'prihlaseni' }, hlavicka(), f));
+    kod.focus();
   }
 
   async function poPrihlaseni() {
@@ -711,7 +754,7 @@
     }
     okno('Druhé heslo', [co, ja.overeny
       ? el('div', { class: 'poznamka ok' }, 'Odemčeno – ceny a zákazníky vidíš.' + (ja.ceny ? '' : ' Nákupní ceny máš vypnuté správcem.'))
-      : el('div', { class: 'poznamka pozor' }, 'Druhé heslo máš. Teď tě musí potvrdit správce v Nastavení → Uživatelé – řekni mu.' + (ja.admin ? ' Jsi-li první správce (majitel), potvrzuješ se jednou sám v Supabase – postup je v návodu k nasazení.' : '')),
+      : el('div', { class: 'poznamka pozor' }, 'Druhé heslo máš. Teď tě musí potvrdit správce v Nastavení → Uživatelé – řekni mu.'),
       el('div', { class: 'okno-pata' }, btn('Zavřít', zavri))]);
   }
 
@@ -728,20 +771,38 @@
     const uzivatele = el('div', { class: 'tabulka' }, el('table', null,
       el('thead', null, el('tr', null, el('th', null, 'Člověk'), el('th', null, 'Druhé heslo'), el('th', null, 'Zákazníci a ceny'), el('th', null, 'Vidí nákupní ceny'), el('th', null, ''))),
       el('tbody', null, lide.map((u) => el('tr', null,
-        el('td', null, u.jmeno || u.email, u.admin ? [' ', stitek('správce')] : null, el('div', { class: 'male' }, u.email)),
+        el('td', null, u.jmeno || u.email, u.admin ? [' ', stitek('správce')] : null, el('div', { class: 'male' }, u.email),
+          el('div', { class: 'male' },
+            el('button', { class: 'odkaz', type: 'button', onclick: () => oknoClovek(u) }, 'upravit'), ' · ',
+            el('button', { class: 'odkaz', type: 'button', onclick: async () => {
+              const h = el('input', { type: 'password', autocomplete: 'new-password', minlength: '8', maxlength: '60', required: true });
+              okno('Nové heslo – ' + (u.jmeno || u.email), el('form', { onsubmit: async (e) => {
+                e.preventDefault();
+                if (u.ucet !== S.ja.ucet) return zkus(() => SB.funkce('ucet_heslo', { ucet: u.ucet, heslo: h.value }), 'Heslo změněno – řekni ho ' + (u.jmeno || 'kolegovi') + '.');
+                try { await SB.funkce('ucet_heslo', { ucet: u.ucet, heslo: h.value }); await SB.odhlas(); obrazPrihlaseni('Heslo změněno. Přihlas se jím znovu.', true); }
+                catch (x) { hlaska(x.message, true); }
+              } },
+                el('p', { class: 'male' }, 'Heslo k přihlášení (aspoň 8 znaků). Druhé heslo se tím nemění. Dosavadní přihlášení toho člověka (i na jiných počítačích) skončí.'), el('label', { class: 'pole' }, 'Nové heslo', h),
+                el('div', { class: 'okno-pata' }, btn('Zpět', oknoNastaveni), el('button', { class: 'btn hlavni', type: 'submit' }, 'Změnit heslo'))));
+              h.focus();
+            } }, 'nové heslo'),
+            u.ucet === S.ja.ucet ? null : [' · ', el('button', { class: 'odkaz', type: 'button', onclick: async () => {
+              if (await potvrd('Odebrat ' + (u.jmeno || u.email) + '?', el('p', null, 'Do appky se už nepřihlásí. Co dřív zadal (objednávky, historie), zůstane.'), 'Odebrat')) zkus(() => SB.funkce('ucet_odebrat', { ucet: u.ucet }), 'Odebráno.');
+              else oknoNastaveni();
+            } }, 'odebrat')])),
         el('td', null, anoNe(u.heslo2, 'nastavené', 'nemá'), u.zamceno ? [' ', stitek('zamčeno 15 min', 'zlu')] : null,
           u.heslo2 && u.heslo2_at ? el('div', { class: 'male' }, new Date(u.heslo2_at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })) : null),
         el('td', null, u.potvrzeno
-          ? [stitek('potvrzeno', 'zel'), ' ', u.email === S.ja.email ? null : el('button', { class: 'odkaz', type: 'button', onclick: () => zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.email, p_potvrzeno: false })) }, 'zrušit')]
+          ? [stitek('potvrzeno', 'zel'), ' ', u.ucet === S.ja.ucet ? null : el('button', { class: 'odkaz', type: 'button', onclick: () => zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.ucet, p_potvrzeno: false })) }, 'zrušit')]
           : u.heslo2 ? btn('Potvrdit', async () => {
-            if (await potvrd('Potvrdit ' + (u.jmeno || u.email) + '?', el('p', null, 'Ověř si s ním, že si druhé heslo nastavil opravdu sám' + (u.heslo2_at ? ' (nastaveno ' + new Date(u.heslo2_at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ')' : '') + '. Pak uvidí zákazníky' + (u.vidi_ceny ? ' a nákupní ceny.' : '.')), 'Potvrdit')) zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.email, p_potvrzeno: true }), 'Potvrzeno.');
+            if (await potvrd('Potvrdit ' + (u.jmeno || u.email) + '?', el('p', null, 'Ověř si s ním, že si druhé heslo nastavil opravdu sám' + (u.heslo2_at ? ' (nastaveno ' + new Date(u.heslo2_at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ')' : '') + '. Pak uvidí zákazníky' + (u.vidi_ceny ? ' a nákupní ceny.' : '.')), 'Potvrdit')) zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.ucet, p_potvrzeno: true }), 'Potvrzeno.');
             else oknoNastaveni();
           }, 'maly')
             : el('div', { class: 'male' }, 'ještě si nenastavil druhé heslo')),
         el('td', null, el('label', { class: 'prepinac' }, el('input', { type: 'checkbox', checked: u.vidi_ceny,
-          onchange: (e) => zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.email, p_vidi_ceny: e.target.checked })) }), u.vidi_ceny ? 'ano' : 'ne')),
-        el('td', { class: 'c' }, u.heslo2 && u.email !== S.ja.email ? el('button', { class: 'odkaz', type: 'button', onclick: async () => {
-          if (await potvrd('Zrušit druhé heslo?', el('p', null, (u.jmeno || u.email) + ' přijde hned o ceny a zákazníky, nastaví si nové druhé heslo a ty ho znovu potvrdíš. Použij, když ho zapomněl nebo ho mohl někdo vidět.'), 'Zrušit druhé heslo')) zkus(() => SB.rpc('nakup_heslo2_zrus', { p_email: u.email }), 'Druhé heslo zrušeno.');
+          onchange: (e) => zkus(() => SB.rpc('nakup_uzivatel_nastav', { p_email: u.ucet, p_vidi_ceny: e.target.checked })) }), u.vidi_ceny ? 'ano' : 'ne')),
+        el('td', { class: 'c' }, u.heslo2 && u.ucet !== S.ja.ucet ? el('button', { class: 'odkaz', type: 'button', onclick: async () => {
+          if (await potvrd('Zrušit druhé heslo?', el('p', null, (u.jmeno || u.email) + ' přijde hned o ceny a zákazníky, nastaví si nové druhé heslo a ty ho znovu potvrdíš. Použij, když ho zapomněl nebo ho mohl někdo vidět.'), 'Zrušit druhé heslo')) zkus(() => SB.rpc('nakup_heslo2_zrus', { p_email: u.ucet }), 'Druhé heslo zrušeno.');
           else oknoNastaveni();
         } }, 'zapomněl heslo') : null))))));
 
@@ -773,8 +834,9 @@
 
     okno('Nastavení', [
       el('h2', null, 'Uživatelé'),
-      el('p', { class: 'male' }, 'Účty se zakládají v Objednávky Admin Pro. Tady potvrzuješ, kdo smí vidět zákazníky a ceny, a u každého zvlášť jdou vypnout nákupní ceny.'),
+      el('p', { class: 'male' }, 'Lidé, kteří se smí přihlásit do Objednávek V2 (vlastní hesla, nezávislé na jiných appkách). Nový člověk si po přihlášení nastaví druhé heslo a ty ho tady potvrdíš – teprve pak vidí zákazníky a ceny.'),
       uzivatele,
+      el('div', { class: 'okno-pata' }, btn('Přidat člověka', () => oknoClovek(null), 'maly')),
       el('h2', null, 'Pomocník Pohoda'), pomocnik,
       el('h2', null, 'E-mail o naskladnění'),
       el('div', { class: 'radek' }, el('label', { class: 'pole' }, 'Komu přijde souhrn po načtení skladu (jen když něco přišlo)', prijemci),
@@ -783,6 +845,28 @@
       el('h2', null, 'Sklad a ceny z exportu Pohody (záloha)'),
       el('p', { class: 'male' }, 'Když pomocník neběží: v Pohodě vyexportuj Zásoby a Pohyby do Excelu a nahraj je sem. Do appky se z nich vezmou jen artikly Milwaukee – kód, EAN, název, stav, objednáno a nákupní ceny.'),
       btn('Nahrát exporty…', oknoExporty, 'maly')], true);
+  }
+
+  // přidat / upravit člověka (jméno, správce; nový i heslo)
+  function oknoClovek(u) {
+    const jmeno = el('input', { type: 'text', maxlength: '60', required: true, value: u ? u.jmeno : '' });
+    const email = el('input', { type: 'email', required: true, value: u ? u.email : '', disabled: !!u });
+    const heslo = el('input', { type: 'password', autocomplete: 'new-password', minlength: '8', maxlength: '60', required: !u });
+    const admin = el('input', { type: 'checkbox', checked: !!(u && u.admin) });
+    okno(u ? 'Upravit – ' + (u.jmeno || u.email) : 'Přidat člověka', el('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await SB.funkce('ucet_pridat', { email: u ? u.email : email.value.trim().toLowerCase(), jmeno: jmeno.value, heslo: u ? '' : heslo.value, admin: admin.checked });
+        hlaska(u ? 'Uloženo.' : 'Přidáno. Řekni mu e-mail a heslo – po přihlášení si nastaví druhé heslo a ty ho pak potvrdíš.');
+        await nacti(); oknoNastaveni();
+      } catch (x) { hlaska(x.message, true); }
+    } },
+      el('label', { class: 'pole' }, 'Jméno', jmeno),
+      el('label', { class: 'pole' }, 'E-mail (k přihlášení)', email),
+      u ? null : el('label', { class: 'pole' }, 'Heslo k přihlášení (aspoň 8 znaků)', heslo),
+      el('p', null, el('label', { class: 'prepinac' }, admin, 'Správce (uzavírá objednávky, spravuje lidi a nastavení)')),
+      el('div', { class: 'okno-pata' }, btn('Zpět', oknoNastaveni), el('button', { class: 'btn hlavni', type: 'submit' }, u ? 'Uložit' : 'Přidat'))));
+    (u ? jmeno : email).focus();
   }
 
   function oknoExporty() {

@@ -143,8 +143,13 @@
       return !!sezeni;
     },
     prihlaseny: () => !!sezeni,
+    // e-mail člověka → vnitřní adresa účtu appky (s účty jiných appek na stejném serveru se nepotká)
+    async ucet(email) {
+      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('objednavky-v2|' + String(email).trim().toLowerCase()));
+      return 'v2-' + Array.from(new Uint8Array(h)).map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 32) + '@' + C.domena;
+    },
     async prihlas(email, heslo) {
-      uloz(await posli('/auth/v1/token?grant_type=password', { telo: { email: email, password: heslo + C.pripona } }));
+      uloz(await posli('/auth/v1/token?grant_type=password', { telo: { email: await this.ucet(email), password: heslo } }));
     },
     async odhlas() {
       const t = sezeni && sezeni.access_token;
@@ -155,6 +160,8 @@
     },
     rpc: (jmeno, parametry) => sTokenem('/rest/v1/rpc/' + jmeno, { telo: parametry || {} }),
     funkce: (akce, data) => sTokenem('/functions/v1/nakup', { telo: Object.assign({ action: akce }, data || {}) }),
+    // bez přihlášení: první spuštění s kódem ze Supabase
+    prvni: (data) => posli('/functions/v1/nakup', { telo: Object.assign({ action: 'prvni' }, data) }),
     zive
   };
 })();
