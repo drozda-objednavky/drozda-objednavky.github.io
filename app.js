@@ -231,7 +231,7 @@
   /* ---------- kostra obrazovky ---------- */
   // Rozložení podle návrhu 1 (majitel 5. 12.): vlevo objednávky a dole modré Naskladněno; vpravo jedna plocha –
   // nahoře jedno pole na přidávání (čtečka i hledání), pod ním položky na jedné mřížce, dole součet a dvě tlačítka.
-  let $ucet, $upo, $ramec, $levySeznam, $naskl, $hlava, $pridat, $pole, $poleZprava, $vysledky, $seznam, $pata;
+  let $ucet, $upo, $ramec, $levySeznam, $naskl, $pruh, $hlava, $pridat, $pole, $poleZprava, $vysledky, $seznam, $pata;
   const odlozene = () => setTimeout(() => { if (S.odlozeno && !pise()) vykresli(); }, 0);
   function kostra() {
     $ucet = el('div', { class: 'ucet' });
@@ -256,8 +256,10 @@
     $pata = el('div', { class: 'pata-in' });
     $ramec = el('main', { class: 'ramec' },
       el('aside', { class: 'levy' }, $levySeznam, $naskl),
-      el('section', { class: 'hlavni' },
-        el('div', { class: 'hlavni-hlava' }, el('div', { class: 'sirka' }, $hlava, $pridat, $poleZprava)),
+      el('section', { class: 'plocha' },
+        el('div', { class: 'hlavni-hlava' },
+          $pruh = el('div', { class: 'pruh' }, el('div', { class: 'sirka' }, $hlava)),   // pruh přes celou šířku v barvě druhu objednávky
+          el('div', { class: 'sirka' }, $pridat, $poleZprava)),
         el('div', { class: 'seznam', onfocusout: odlozene }, el('div', { class: 'sirka' }, $seznam)),
         el('div', { class: 'pata' }, el('div', { class: 'sirka' }, $pata))));
     napln($appka, el('div', { class: 'obrazovka' }, el('header', { class: 'lista' }, hlavicka(), $ucet), $upo, $ramec));
@@ -366,7 +368,7 @@
       else if (o.stav === 'ceka') pod = o.chyba ? 'chyba odeslání – otevři' : (o.odesila_od ? 'odesílá se do Pohody…' : 'čeká na Pohodu');
       else pod = (o.cislo_pohoda ? 'č. ' + o.cislo_pohoda : (o.rucne ? 'uzavřeno' : 'odesláno')) + ' · ' + J.den(o.odeslano || o.uzavreno);
       return el('button', { class: 'obj' + (o.id === S.vybrana ? ' vybrano' : ''), type: 'button', onclick: () => vyber(o.id), title: o.nazev },
-        el('span', { class: 'ikona' }, ikona(druh(o.nazev))),
+        el('span', { class: 'ikona d-' + druh(o.nazev) }, ikona(druh(o.nazev))),
         el('b', null, o.nazev),
         el('small', { class: o.stav === 'ceka' ? (o.chyba ? 'cer' : 'zlu') : '' }, pod),
         el('span', { class: 'pocet' }, s.pocet || ''));
@@ -383,10 +385,12 @@
       el('div', { class: 'oddil' }, 'Otevřené'),
       otevrene.length ? otevrene.map(radek) : el('div', { class: 'prazdno' }, 'Žádná – založ novou.'),
       cekaji.length ? [el('div', { class: 'oddil' }, 'Čeká na Pohodu'), cekaji.map(radek)] : null,
-      el('div', { class: 'oddil' }, 'Archiv'),
-      p.objednavky.some((o) => o.stav === 'odeslano') ? hledatArchiv : null,
-      archiv.length ? archiv.slice(0, 40).map(radek) : el('div', { class: 'prazdno' }, q ? 'Nic nenalezeno.' : 'Zatím nic uzavřeného.'),
-      archiv.length > 40 ? el('div', { class: 'prazdno' }, 'a dalších ' + (archiv.length - 40) + ' – zpřesni hledání') : null);
+      // archiv odsunutý dolů nad Naskladněno, oddělený čarou (majitel 5. 12.: „aktuální a archiv tak blízko je matoucí“)
+      el('div', { class: 'archiv-blok' },
+        el('div', { class: 'oddil' }, 'Archiv'),
+        p.objednavky.some((o) => o.stav === 'odeslano') ? hledatArchiv : null,
+        archiv.length ? archiv.slice(0, 40).map(radek) : el('div', { class: 'prazdno' }, q ? 'Nic nenalezeno.' : 'Zatím nic uzavřeného.'),
+        archiv.length > 40 ? el('div', { class: 'prazdno' }, 'a dalších ' + (archiv.length - 40) + ' – zpřesni hledání') : null));
   }
 
   // Naskladněno: modře vlevo dole, posledních 6 (zákazníci jen pro odemčeného člena)
@@ -420,7 +424,7 @@
     };
     okno('Nová objednávka', [
       el('p', { class: 'male' }, 'Vyber druh, nebo napiš vlastní název. Ikona se pozná podle názvu. Stejný název může mít víc objednávek – rozliší je datum založení.'),
-      el('div', { class: 'druhy' }, (S.prehled.nazvy || []).map((n) => el('button', { class: 'druh', type: 'button', onclick: () => zaloz(n) }, ikona(druh(n)), el('span', null, n)))),
+      el('div', { class: 'druhy' }, (S.prehled.nazvy || []).map((n) => el('button', { class: 'druh', type: 'button', onclick: () => zaloz(n) }, el('span', { class: 'druh-ik d-' + druh(n) }, ikona(druh(n))), el('span', null, n)))),
       el('form', { class: 'radek', onsubmit: (e) => { e.preventDefault(); zaloz(vlastni.value); } }, vlastni, el('button', { class: 'btn hlavni', type: 'submit' }, 'Založit'))]);
   }
 
@@ -515,8 +519,15 @@
   function obrazek(kod, zKatalogu) {
     const u = J.fotka(kod, zKatalogu);
     if (!u) return el('div', { class: 'fotka-neni' });
+    // fotky Milwaukee občas napoprvé nenaběhnou – jednou to zkusit znovu, teprve pak prázdný rámeček
+    let znovu = false;
     return el('img', { class: 'fotka', src: u, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer',
-      onerror: (e) => e.target.replaceWith(el('div', { class: 'fotka-neni' })) });
+      onload: (e) => e.target.classList.remove('znovu'),
+      onerror: (e) => {
+        const img = e.target;
+        if (!znovu) { znovu = true; img.classList.add('znovu'); setTimeout(() => { img.src = u + (u.indexOf('?') < 0 ? '?' : '&') + 'z=1'; }, 1500); return; }
+        img.replaceWith(el('div', { class: 'fotka-neni' }));
+      } });
   }
   // rámeček stejné výšky: popisek vlevo, číslo vpravo
   const ramek = (popis, hodnota, trida, title) => el('span', { class: 'ramek' + (trida ? ' ' + trida : ''), title: title || null }, el('span', null, popis), hodnota != null ? el('b', null, hodnota) : null);
@@ -584,6 +595,7 @@
     $pole.disabled = !muze;
     $pole.placeholder = muze ? 'Přidat výrobek – pípni čtečkou, nebo napiš kód, EAN či název'
       : o ? 'Objednávka čeká na Pohodu – teď do ní přidávat nejde' : 'Nejdřív vlevo vyber objednávku, nebo založ novou';
+    $pruh.className = o ? 'pruh barevny d-' + druh(o.nazev) : 'pruh';
     if (!o) { napln($hlava, el('div', { class: 'titul' }, el('h1', null, 'Vyber objednávku'), el('div', { class: 'meta' }, 'Vlevo vyber objednávku, nebo založ novou.'))); return; }
     const admin = S.ja.admin;
     const meta = o.stav === 'otevrena' ? 'Založil ' + (o.zalozil_jmeno || o.zalozil) + ' ' + J.kdy(o.zalozeno, ted)
@@ -605,6 +617,10 @@
         const r = await akce(() => SB.rpc('nakup_kopirovat', { p_objednavka: o.id }), 'Kopie založena mezi otevřenými.');
         if (r && r.id) vyber(r.id);
       }) : null,
+      o.stav === 'odeslano' && admin ? btn('Smazat objednávku', async () => {
+        if (await potvrd('Smazat objednávku „' + o.nazev + '“?', el('p', null, 'Zmizí z archivu i z Naskladněno. V Pohodě zůstane, jak je. Nic se nemaže natrvalo – v databázi zůstane i s historií.'), 'Smazat objednávku'))
+          akce(() => SB.rpc('nakup_zrusit', { p_objednavka: o.id }), 'Objednávka smazána z archivu.');
+      }, 'smazat-obj') : null,
       btn('Historie', () => { if (S.detail) oknoHistorie(o, S.detail); }, null));
   }
 

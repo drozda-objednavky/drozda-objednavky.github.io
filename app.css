@@ -1,8 +1,8 @@
 /* Objednávky V2 – vzhled podle Super App V2 (skin.css): hlavně bílá, červená jen akcent, 13 px,
    tenké šedé čáry, žádné stíny ani záře, výběr = šedý podklad. Modrá jen Naskladněno a Uložit (majitel 5. 12.). */
 :root{
-  --bila:#FFFFFF; --boky:#F7F7F8; --hover:#F1F1F3; --vyber:#ECECEF; --cara:#ECECEE; --cara2:#E2E2E6;
-  --text:#1D1D1F; --text2:#6E6E73; --text3:#9A9AA0; --cerna:#111111;
+  --bila:#FFFFFF; --boky:#F7F7F8; --hover:#F1F1F3; --vyber:#ECECEF; --cara:#DDDDE0; --cara2:#C8C8CD;   /* kontrast +15 % (majitel 5. 12.) */
+  --text:#1D1D1F; --text2:#5E5E62; --text3:#838388; --cerna:#111111;
   --cervena:#E30613; --cervena-t:#C10511; --cervena2:#FDF1F1;
   --zelena:#1F8A43; --zelena2:#ECF7F0; --zluta:#9A5B00; --zluta2:#FFF6E5;
 }
@@ -75,7 +75,10 @@ svg.ik{width:18px;height:18px;flex:none}
 
 /* levé menu */
 .levy{background:var(--boky);border-right:1px solid var(--cara);display:flex;flex-direction:column;min-height:0}
-.levy-seznam{flex:1;overflow-y:auto;padding:12px 10px 12px}
+.levy-seznam{flex:1;overflow-y:auto;padding:12px 10px 12px;display:flex;flex-direction:column}
+.levy-seznam>*{flex:none}
+.archiv-blok{margin-top:auto;padding-top:8px}
+.archiv-blok::before{content:'';display:block;border-top:1px solid var(--cara2);margin:28px 0 0}
 .levy .nova{width:100%;height:36px;font-weight:600;margin-bottom:4px}
 .oddil{font-size:10.5px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;padding:14px 8px 5px}
 .obj{display:grid;grid-template-columns:30px minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:9px;align-items:center;width:100%;height:48px;text-align:left;border:0;background:none;font:inherit;color:var(--text);padding:0 8px;border-radius:8px;cursor:pointer;margin-bottom:2px}
@@ -106,9 +109,9 @@ svg.ik{width:18px;height:18px;flex:none}
 .naskl.nic .naskl-pod{font-weight:400}
 
 /* hlavní plocha */
-.hlavni{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0}
+.plocha{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;min-width:0}
 .sirka{width:100%;max-width:1260px;margin:0 auto;padding:0 32px}
-.hlavni-hlava{padding-top:18px}
+.hlavni-hlava{padding-top:0}
 .hlava-obj{display:flex;align-items:center;gap:10px;min-height:42px}
 .velka-ikona{width:40px;height:40px;border-radius:9px;border:1px solid var(--text);display:grid;place-items:center;flex:none}
 .velka-ikona svg.ik{width:24px;height:24px}
@@ -116,8 +119,8 @@ svg.ik{width:18px;height:18px;flex:none}
 .titul h1{font-size:22px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .titul .meta{font-size:12px;color:var(--text2);margin-top:2px}
 .stav-obj{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--cara2);font-size:12px;font-weight:600;color:var(--text2);white-space:nowrap;margin-left:4px}
-.stav-obj.zel{background:var(--zelena2);border-color:#CDE7D6;color:var(--zelena)}
-.stav-obj.zlu{background:var(--zluta2);border-color:#F1DDB5;color:var(--zluta)}
+.stav-obj.zel{background:var(--zelena2);border-color:#AEC9B6;color:var(--zelena)}
+.stav-obj.zlu{background:var(--zluta2);border-color:#D6BE90;color:var(--zluta)}
 .hlava-obj .btn{height:var(--v)}
 /* jedno pole na přidávání + výsledky hledání pod ním */
 .pridat{position:relative;margin-top:14px}
@@ -171,16 +174,16 @@ input.pridat-pole:disabled{background:none}
 .radek3 .radek{flex-wrap:nowrap}
 .ramek{display:flex;align-items:center;justify-content:space-between;gap:6px;height:var(--v);border:1px solid var(--cara2);border-radius:7px;padding:0 9px;font-size:11.5px;color:var(--text2);white-space:nowrap;background:var(--bila)}
 .ramek b{font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
-.ramek.zel{border-color:#CDE7D6;background:var(--zelena2)}
+.ramek.zel{border-color:#AEC9B6;background:var(--zelena2)}
 .ramek.zel b{color:var(--zelena)}
 .ramek.ne b{color:var(--cervena-t)}
-.ramek.zlu{border-color:#F1DDB5;background:var(--zluta2);color:var(--zluta)}
+.ramek.zlu{border-color:#D6BE90;background:var(--zluta2);color:var(--zluta)}
 .ramek.sede{color:var(--text3)}
 .zak-pole{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr 92px;gap:8px;align-items:center;min-width:0}
-input.zak{height:var(--v);width:100%;font-size:12.5px;background:#FAFAFB;border-color:var(--cara)}
-input.zak:hover{border-color:var(--cara2)}
+input.zak{height:var(--v);width:100%;font-size:12.5px;background:#FAFAFB;border-color:var(--cara2)}
+input.zak:hover{border-color:var(--text3)}
 input.zak:focus{background:var(--bila)}
-input.zak::placeholder{color:#AEAEB2}
+input.zak::placeholder{color:#949497}
 input.zak:disabled{background:none;border-color:transparent;padding-left:0;color:var(--text)}
 .zak-stav{display:flex;align-items:center;gap:6px;min-width:0}
 .zak-zamceno{font-size:12px;color:var(--text3)}
@@ -203,6 +206,32 @@ input.zak:disabled{background:none;border-color:transparent;padding-left:0;color
 .btn.velke{height:40px;padding:0 18px;font-size:14px;border-radius:9px}
 .btn.modre{background:var(--modra);border-color:var(--modra);color:#fff;font-weight:600}
 .btn.modre:hover{background:var(--modra-t)}
+
+/* barvy druhů objednávek (majitel 5. 12.): čtvereček v levém menu, pruh přes celou šířku v detailu, okno Nová.
+   Modrá a červená ne – ty mají Naskladněno, Uložit a Ukončit. */
+.d-stroje{--d:#B85A06;--d2:#FDF0E2}
+.d-acc{--d:#7347C2;--d2:#F1ECFA}
+.d-vrtaky{--d:#86572A;--d2:#F4ECE3}
+.d-rucni{--d:#0A7676;--d2:#E2F3F3}
+.d-packout{--d:#45454A;--d2:#ECECEE}
+.d-obleceni{--d:#B83266;--d2:#FBE9F0}
+.d-ochranky{--d:#2A7F3A;--d2:#E6F3E8}
+.d-obecna{--d:#67676E;--d2:#EFEFF1}
+.obj .ikona[class*=' d-']{background:var(--d);border-color:var(--d);color:#fff}
+.obj.vybrano .ikona[class*=' d-']{border-color:var(--d)}
+.druh-ik{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;background:var(--d);color:#fff}
+.druh .druh-ik svg.ik{width:18px;height:18px}
+.pruh{padding:18px 0 0}
+.pruh.barevny{background:var(--d);color:#fff;padding:14px 0}
+.pruh.barevny .velka-ikona{background:#fff;border-color:#fff;color:var(--d)}
+.pruh.barevny .titul .meta{color:#fff}   /* bílé písmo na barvě – kontrast aspoň 4,5 : 1 */
+.pruh.barevny .stav-obj{background:#fff;border-color:#fff}
+.pruh.barevny .stav-obj:not(.zel):not(.zlu){color:var(--text)}
+.pruh.barevny .btn{border-color:#fff}
+.pruh.barevny .btn.smazat-obj{background:none;color:#fff;border-color:rgba(255,255,255,.7)}
+.pruh.barevny .btn.smazat-obj:hover{background:rgba(255,255,255,.15)}
+
+img.fotka.znovu{visibility:hidden}   /* druhý pokus o fotku – mezitím bez ikonky rozbitého obrázku */
 
 /* okno Ukončit objednávku a Nová objednávka */
 .volba{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;column-gap:14px;width:100%;min-height:64px;border:1px solid var(--cara2);background:var(--bila);border-radius:10px;padding:10px 14px;text-align:left;font:inherit;color:var(--text);cursor:pointer;margin-top:8px}
