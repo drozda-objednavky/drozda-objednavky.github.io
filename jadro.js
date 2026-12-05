@@ -52,6 +52,9 @@ window.JADRO = (function () {
      promo = nákup pod 10 % prodejní ceny (bez ceny: do 2 Kč); pak z ostatních medián a pryč vše pod 50 % a nad 200 % (aspoň 3 nákupy).
      prijmy: [{ datum, cena, ks }] → nejnovější platný nákup nebo null */
   const jePromo = (cena, cenik) => (cenik ? cena < cenik * 0.10 : cena <= 2);
+  /* Cena pro součet a XML objednávky: ceníková (nákupní z karty v Pohodě), když chybí, vážená. Stejně v pomocnik.py. */
+  const cenaNakupu = (c) => (c && c.cenikova != null ? c.cenikova : c && c.vazena != null ? c.vazena : null);
+
   function posledniNakup(prijmy, cenik) {
     let platne = (prijmy || []).filter((p) => !jePromo(p.cena, cenik));
     if (platne.length >= 3) {
@@ -99,7 +102,8 @@ window.JADRO = (function () {
       if (ean.length > 20) ean = '';
       const cenik = cislo(r['Prodejní']) || 0, vazena = cislo(r['Vážená']), nakupni = cislo(r['Nákupní']);
       const k = { kod: kod, ean: ean, nazev: nazev.slice(0, 200), stav: stav, objednano: obj,
-        vazena: vazena && vazena > 0 ? na2(vazena) : null, posledni_cena: null, posledni_datum: null, posledni_ks: null, zdroj: null };
+        vazena: vazena && vazena > 0 ? na2(vazena) : null, cenikova: nakupni && nakupni > 0 && !jePromo(nakupni, cenik) ? na2(nakupni) : null,
+        posledni_cena: null, posledni_datum: null, posledni_ks: null, zdroj: null };
       const p = posledniNakup(prijmy[kod], cenik);
       if (p) { k.posledni_cena = na2(p.cena); k.posledni_datum = p.datum; k.posledni_ks = p.ks; k.zdroj = 'pohyby'; }
       else if (nakupni && nakupni > 0 && !jePromo(nakupni, cenik)) { k.posledni_cena = na2(nakupni); k.zdroj = 'z karty'; }
@@ -178,7 +182,7 @@ window.JADRO = (function () {
   }
   const doSouboru = (s) => norm(s).slice(0, 40) || 'objednavka';
 
-  return { norm: norm, rozeberRychle: rozeberRychle, jeMilwaukee: jeMilwaukee, posledniNakup: posledniNakup, kartyZExportu: kartyZExportu,
+  return { norm: norm, rozeberRychle: rozeberRychle, jeMilwaukee: jeMilwaukee, posledniNakup: posledniNakup, cenaNakupu: cenaNakupu, kartyZExportu: kartyZExportu,
     datumZExportu: datumZExportu, fotka: fotka, xmlObjednavky: xmlObjednavky, kc: kc, ks: ks, mnoz: mnoz, den: den, kdy: kdy, iso: iso,
     doSouboru: doSouboru, SLOUPCE_ZASOBY: SLOUPCE_ZASOBY, POVINNE_ZASOBY: POVINNE_ZASOBY, SLOUPCE_POHYBY: SLOUPCE_POHYBY };
 })();

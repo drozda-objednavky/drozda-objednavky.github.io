@@ -62,7 +62,7 @@ label.prepinac input{accent-color:var(--cervena);width:14px;height:14px}
 .lista .ucet{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text2)}
 .upozorneni{padding:0 16px}
 .upozorneni:empty{display:none}
-.ramec{display:grid;grid-template-columns:270px minmax(320px,1fr) minmax(420px,1.25fr);height:calc(100vh - 49px)}
+.ramec{display:grid;grid-template-columns:260px minmax(300px,360px) minmax(0,1fr);height:calc(100vh - 49px)}
 .ramec.s-upozornenim{height:auto;min-height:calc(100vh - 110px)}
 .levy{background:var(--boky);border-right:1px solid var(--cara);overflow-y:auto;padding:12px 8px 20px}
 .stred{border-right:1px solid var(--cara);overflow-y:auto;padding:16px 18px 40px}
@@ -80,8 +80,9 @@ label.prepinac input{accent-color:var(--cervena);width:14px;height:14px}
 .levy .nova{width:calc(100% - 16px);margin:4px 8px 0}
 .obj{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;color:var(--text);padding:7px 10px;border-radius:7px;cursor:pointer;margin-bottom:1px}
 .obj:hover{background:var(--hover)}
-.obj.vybrano{background:var(--vyber)}
-.obj.vybrano .n{font-weight:600}
+.obj.vybrano{background:#E1E1E6}
+.obj.vybrano .n{font-weight:650;color:var(--cerna)}
+.obj.vybrano small{color:var(--text2)}
 .obj .n{display:flex;align-items:center;gap:6px;font-size:13px}
 .obj .n span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .obj small{display:block;font-size:11.5px;color:var(--text3);line-height:1.35}
@@ -92,7 +93,8 @@ label.prepinac input{accent-color:var(--cervena);width:14px;height:14px}
 /* prostřední sloupec */
 .vysvetlivka{font-size:11.5px;color:var(--text3);margin:4px 0 0}
 .blok{margin-bottom:20px}
-.vysledek,.polozka{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #F2F2F4}
+.vysledek{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:start;padding:12px 0;border-bottom:1px solid #F2F2F4}
+.vysledek .pridani{margin-top:8px}
 .fotka{width:52px;height:52px;border-radius:8px;border:1px solid var(--cara);object-fit:contain;background:#fff}
 .fotka.neni,.fotka-neni{width:52px;height:52px;border-radius:8px;border:1px solid var(--cara);background:var(--boky);visibility:visible}
 img.fotka.neni{content:none;object-position:-999px}
@@ -104,6 +106,18 @@ img.fotka.neni{content:none;object-position:-999px}
 td.kdy{white-space:nowrap;color:var(--text2)}
 .uz{font-size:11.5px;color:var(--zluta);margin-top:2px}
 .pridani{display:flex;align-items:center;gap:6px}
+.pridat-do h1{margin-top:1px}
+
+/* rámečky (stav skladu, ceny) – bílé, tenký šedý okraj, bez stínů */
+.ramky{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ramek{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--cara2);background:var(--bila);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:550;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ramek.zel{color:var(--zelena);border-color:#CDE7D6}
+.ramek.zlu{color:var(--zluta);border-color:#F1DDB5}
+.ramek.sede{color:var(--text3)}
+.ramek.cena-r{flex-direction:column;align-items:flex-start;gap:0;padding:4px 10px;line-height:1.25}
+.ramek.cena-r small{font-size:10.5px;font-weight:500;color:var(--text3)}
+.ramek.cena-r b{font-size:13px;font-weight:650}
+.ramek.velky{font-size:16px;font-weight:700;padding:5px 12px;border-radius:9px}
 .kroky{display:inline-flex;align-items:center;border:1px solid var(--cara2);border-radius:8px;height:30px;overflow:hidden}
 .kroky button{width:26px;height:28px;border:0;background:none;font:inherit;font-size:15px;cursor:pointer;color:var(--text2)}
 .kroky button:hover{background:var(--hover)}
@@ -115,15 +129,32 @@ td.kdy{white-space:nowrap;color:var(--text2)}
 .hlava-obj{display:flex;align-items:flex-start;gap:12px;margin-bottom:6px}
 .hlava-obj .tl{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .pod{font-size:12px;color:var(--text2);margin:2px 0 12px}
-.polozka{grid-template-columns:52px minmax(0,1fr) auto}
-.polozka .vpravo-p{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.polozka .cena{font-size:12px;color:var(--text2);text-align:right;font-variant-numeric:tabular-nums}
-.polozka .cena b{color:var(--text);font-weight:600}
+.polozka{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;align-items:start;padding:14px 0;border-bottom:1px solid #F2F2F4}
+.polozka .p-foto{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.polozka .p-foto .fotka,.polozka .p-foto .fotka-neni{width:64px;height:64px;margin-bottom:2px}
+.polozka .p-foto .ramek{font-size:11px;padding:2px 7px}
+.polozka .kod .kdo{font:11.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text3)}
+.polozka .nazev{font-size:14px;font-weight:600}
+.polozka .p-vpravo{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.polozka .celkem{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.polozka .celkem small{font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums}
+.polozka .ks{font-size:14px}
 .krizek{border:0;background:none;font-size:18px;line-height:1;color:var(--text3);cursor:pointer;padding:2px 6px;border-radius:6px}
 .krizek:hover{background:var(--hover);color:var(--cervena)}
-.pro-koho{margin-top:4px;font-size:11.5px}
+.pro-koho{margin-top:8px;font-size:12px}
+.pro-koho .radek{flex-wrap:nowrap}
+.pro-koho .dalsi{margin-top:4px;color:var(--text2)}
+input.pro-koho-pole{flex:1;max-width:420px;height:30px;font-size:12.5px;background:var(--boky);border-color:transparent}
+input.pro-koho-pole:hover{border-color:var(--cara2)}
+input.pro-koho-pole:focus{background:var(--bila)}
+input.pro-koho-pole:disabled{background:none;padding-left:0;color:var(--text)}
+.ulozeno{font-size:11px;color:var(--text3);white-space:nowrap}
+.ulozeno.ok{color:var(--zelena)}
+.ulozeno.chyba{color:var(--cervena-t);white-space:normal}
+.pata-obj{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid var(--cara)}
+.vpravo-t{text-align:right}
 .soucet{display:flex;justify-content:space-between;align-items:baseline;padding:14px 0 0;font-size:13px}
-.soucet b{font-size:16px;font-weight:650}
+.soucet b{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 
 /* okno */
 .okno-pozadi{position:fixed;inset:0;background:rgba(29,29,31,.32);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px 16px;overflow-y:auto;z-index:10}
