@@ -103,6 +103,7 @@ window.JADRO = (function () {
       const cenik = cislo(r['Prodejní']) || 0, vazena = cislo(r['Vážená']), nakupni = cislo(r['Nákupní']);
       const k = { kod: kod, ean: ean, nazev: nazev.slice(0, 200), stav: stav, objednano: obj,
         vazena: vazena && vazena > 0 ? na2(vazena) : null, cenikova: nakupni && nakupni > 0 && !jePromo(nakupni, cenik) ? na2(nakupni) : null,
+        prodejni: cenik > 0 ? na2(cenik) : null,   // ceník Milwaukee bez DPH – jen k zobrazení
         posledni_cena: null, posledni_datum: null, posledni_ks: null, zdroj: null };
       const p = posledniNakup(prijmy[kod], cenik);
       if (p) { k.posledni_cena = na2(p.cena); k.posledni_datum = p.datum; k.posledni_ks = p.ks; k.zdroj = 'pohyby'; }

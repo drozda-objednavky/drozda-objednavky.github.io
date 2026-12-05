@@ -534,7 +534,7 @@
   const ramkySkladu = (stav, objednano) => [
     ramek('Skladem', J.mnoz(stav || 0), Number(stav) > 0 ? 'zel' : 'ne'),
     ramek('Objednáno', Number(objednano) > 0 ? J.mnoz(objednano) : '–', null, Number(objednano) > 0 ? 'V Pohodě už objednáno u dodavatele ' + J.mnoz(objednano) + ' ks' : null)];
-  // „Naposled zakoupeno“ jen ze skutečných příjemek (pohyby); „Ceníková“ = nákupní cena z karty v Pohodě (když chybí, vážená)
+  // „Naposled zakoupeno“ jen ze skutečných příjemek (pohyby); „Ceníková“ = Prodejní z karty (ceník Milwaukee bez DPH)
   function naposledCena(c) {
     if (!S.ja.ceny) return null;
     return c && c.zdroj === 'pohyby' && c.posledni_cena != null
@@ -543,9 +543,9 @@
   }
   function cenikCena(c) {
     if (!S.ja.ceny) return null;
-    return c && c.cenikova != null ? el('b', null, J.kc(c.cenikova))
-      : c && c.vazena != null ? [el('b', null, J.kc(c.vazena)), el('small', null, 'vážená')]
-        : el('span', { class: 'slabe' }, 'není v Pohodě');
+    // „Ceníková cena“ = Prodejní z karty v Pohodě bez DPH (ceník Milwaukee, majitel 5. 12.) – jen k zobrazení; součet a XML jsou v nákupních
+    return c && c.prodejni != null ? [el('b', null, J.kc(c.prodejni)), el('small', null, 'bez DPH')]
+      : el('span', { class: 'slabe' }, c ? '–' : 'není v Pohodě');
   }
 
   function kresliVysledky() {
