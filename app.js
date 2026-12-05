@@ -37,7 +37,6 @@
     p.setAttribute('d', cesta); s.appendChild(p);
     return s;
   }
-  const ZVONEK = 'M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0';
   const polozek = (n) => n + ' ' + (n === 1 ? 'položka' : n >= 2 && n <= 4 ? 'položky' : 'položek');
   const stitek = (text, barva) => el('span', { class: 'stitek' + (barva ? ' ' + barva : '') }, text);
   const btn = (text, akce, trida) => el('button', { class: 'btn' + (trida ? ' ' + trida : ''), type: 'button', onclick: akce }, text);
@@ -81,20 +80,23 @@
   }
 
   /* ---------- stav ---------- */
-  const S = { ja: null, prehled: null, vybrana: null, detail: null, hledani: '', vysledky: null, cisloHledani: 0,
+  const S = { ja: null, prehled: null, vybrana: null, detail: null, hledani: '', vysledky: null, vysledkyPro: null, cisloHledani: 0,
     archiv: '', zive: false, nacitam: false, znovu: false, odlozeno: false, rychle: null, konecZive: null, interval: null };
 
+  let bezi = 0, chybUlozeni = 0;   // běžící zápisy a chyby od posledního „Uložit“ (aby tlačítko nehlásilo uloženo, když nebylo)
   async function akce(f, hotovo) {
+    bezi++;
     try {
       const r = await f();
       if (hotovo) hlaska(hotovo);
       await nacti();
       return r === undefined ? true : r;
     } catch (e) {
+      chybUlozeni++;
       hlaska(e.message || 'Něco se nepovedlo.', true);
       if (!SB.prihlaseny()) obrazPrihlaseni('Přihlášení vypršelo – přihlas se znovu.');
       return null;
-    }
+    } finally { bezi--; }
   }
 
   /* ---------- přihlášení ---------- */
@@ -104,7 +106,7 @@
   function uklid() {
     if (S.konecZive) { S.konecZive(); S.konecZive = null; }
     clearInterval(S.interval);
-    S.prehled = S.detail = S.ja = S.vybrana = S.vysledky = null;
+    S.prehled = S.detail = S.ja = S.vybrana = S.vysledky = S.naskladneno = null;
     zavriTise();
   }
   function zavriTise() { $okno.hidden = true; napln($okno); }
@@ -214,6 +216,7 @@
       const id = S.vybrana;
       const d = id ? await SB.rpc('nakup_detail', { p_objednavka: id }) : null;
       if (id === S.vybrana) S.detail = d;
+      S.naskladneno = p.ja.overeny && Number(p.naskladneno) > 0 ? await SB.rpc('nakup_naskladneno') : [];
       S.chybaSpojeni = null;
     } catch (e) {
       if (!SB.prihlaseny()) return obrazPrihlaseni('Přihlášení vypršelo – přihlas se znovu.');
@@ -221,66 +224,123 @@
     }
     if (!S.prehled) return;
     // překresluje se, jen když se něco změnilo (a jednou za minutu kvůli údajům „před chvílí“) – obrazovka pod rukou neposkakuje
-    const otisk = JSON.stringify([Object.assign({}, S.prehled, { ted: null }), S.detail, S.chybaSpojeni, Math.floor(Date.now() / 60000)]);
+    const otisk = JSON.stringify([Object.assign({}, S.prehled, { ted: null }), S.detail, S.naskladneno, S.chybaSpojeni, Math.floor(Date.now() / 60000)]);
     if (otisk !== S.otisk || S.odlozeno) { S.otisk = otisk; vykresli(); }
   }
 
   /* ---------- kostra obrazovky ---------- */
-  let $ucet, $upo, $ramec, $levy, $stredHlava, $rychle, $rychleZprava, $hledat, $vysledky, $pravy;
+  // Rozložení podle návrhu 1 (majitel 5. 12.): vlevo objednávky a dole modré Naskladněno; vpravo jedna plocha –
+  // nahoře jedno pole na přidávání (čtečka i hledání), pod ním položky na jedné mřížce, dole součet a dvě tlačítka.
+  let $ucet, $upo, $ramec, $levySeznam, $naskl, $hlava, $pridat, $pole, $poleZprava, $vysledky, $seznam, $pata;
+  const odlozene = () => setTimeout(() => { if (S.odlozeno && !pise()) vykresli(); }, 0);
   function kostra() {
     $ucet = el('div', { class: 'ucet' });
     $upo = el('div', { class: 'upozorneni' });
-    $levy = el('aside', { class: 'levy' });
-    $stredHlava = el('div', { class: 'blok' });
-    $rychle = el('input', { type: 'text', class: 'velke', placeholder: 'kód nebo EAN, mezera, počet kusů – a Enter', autocomplete: 'off', spellcheck: 'false',
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); rychleZadani(); } } });
-    $rychleZprava = el('div');
-    $hledat = el('input', { type: 'search', class: 'velke', placeholder: 'název, kód nebo EAN', autocomplete: 'off', spellcheck: 'false',
-      oninput: () => priHledani($hledat.value) });
-    $vysledky = el('div');
-    $pravy = el('section', { class: 'pravy', onfocusout: () => setTimeout(() => { if (S.odlozeno && !pise()) vykresli(); }, 0) });
-    $ramec = el('main', { class: 'ramec' }, $levy,
-      el('section', { class: 'stred', onfocusout: () => setTimeout(() => { if (S.odlozeno && !pise()) vykresli(); }, 0) },
-        $stredHlava,
-        el('div', { class: 'blok' }, el('h2', null, 'Rychlé zadání'), $rychle,
-          el('p', { class: 'vysvetlivka' }, 'Napiš nebo pípni kód, případně mezeru a počet kusů (bez počtu = 1 kus) a stiskni Enter. Funguje i se čtečkou čárových kódů.'),
-          $rychleZprava),
-        el('div', { class: 'blok' }, el('h2', null, 'Hledání'), $hledat,
-          el('p', { class: 'vysvetlivka' }, 'Hledá v katalogu Milwaukee z Pohody. Na háčcích, velikosti písmen, mezerách a pomlčkách nezáleží; víc slov = musí sedět všechna.'),
-          $vysledky)),
-      $pravy);
-    napln($appka, el('header', { class: 'lista' }, hlavicka(), $ucet), $upo, $ramec);
+    $levySeznam = el('div', { class: 'levy-seznam' });
+    $naskl = el('div', { class: 'naskl-misto' });
+    $hlava = el('div', { class: 'hlava-obj' });
+    $pole = el('input', { type: 'text', class: 'pridat-pole', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Přidat výrobek',
+      placeholder: 'Přidat výrobek – pípni čtečkou, nebo napiš kód, EAN či název',
+      oninput: () => { S.skryteVysledky = false; priHledani($pole.value); },
+      onfocus: () => { if (S.vysledky != null && S.skryteVysledky) { S.skryteVysledky = false; kresliVysledky(); } },
+      onkeydown: (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); rychleZadani(); }
+        else if (e.key === 'Escape') { S.skryteVysledky = true; kresliVysledky(); }
+      } });
+    $vysledky = el('div', { class: 'vysledky', hidden: true, onfocusout: odlozene });
+    $poleZprava = el('div', { class: 'pridat-zprava' });
+    $pridat = el('div', { class: 'pridat' },
+      el('label', { class: 'pridat-ram' }, ikona('hledat'), $pole, el('span', { class: 'napoveda' }, 'Enter = 1 ks · „kód 5“ = 5 ks')),
+      $vysledky);
+    $seznam = el('div', { class: 'seznam-in' });
+    $pata = el('div', { class: 'pata-in' });
+    $ramec = el('main', { class: 'ramec' },
+      el('aside', { class: 'levy' }, $levySeznam, $naskl),
+      el('section', { class: 'hlavni' },
+        el('div', { class: 'hlavni-hlava' }, el('div', { class: 'sirka' }, $hlava, $pridat, $poleZprava)),
+        el('div', { class: 'seznam', onfocusout: odlozene }, el('div', { class: 'sirka' }, $seznam)),
+        el('div', { class: 'pata' }, el('div', { class: 'sirka' }, $pata))));
+    napln($appka, el('div', { class: 'obrazovka' }, el('header', { class: 'lista' }, hlavicka(), $ucet), $upo, $ramec));
   }
-  // píše zrovna někdo do políčka s počtem? Pak nepřekreslovat pod rukama.
+  // klik mimo pole a výsledky hledání → výsledky schovat (text v poli zůstane)
+  document.addEventListener('mousedown', (e) => {
+    if ($pridat && S.vysledky != null && !S.skryteVysledky && !$pridat.contains(e.target)) { S.skryteVysledky = true; kresliVysledky(); }
+  });
+  // píše zrovna někdo do políčka s počtem nebo „pro koho“? Pak nepřekreslovat pod rukama.
   function pise() {
     const a = document.activeElement;
-    return ukladaSe > 0 || (!!a && a.tagName === 'INPUT' && (a.type === 'number' || a.classList.contains('pro-koho-pole')) && ($pravy.contains(a) || $vysledky.contains(a)));
+    return ukladaSe > 0 || (!!a && a.tagName === 'INPUT' && (a.type === 'number' || a.classList.contains('zak')) && ($seznam.contains(a) || $vysledky.contains(a)));
   }
 
   function vykresli() {
     if (!S.prehled) return;
-    if (pise() || !$okno.hidden) S.odlozeno = true; else S.odlozeno = false;
+    S.odlozeno = pise() || !$okno.hidden;
     kresliUcet(); kresliUpozorneni();
-    if (!(document.activeElement && $levy.contains(document.activeElement) && document.activeElement.type === 'search')) kresliLevy();   // do hledání v archivu se právě píše
-    kresliStredHlavu();
-    if (!S.odlozeno) { kresliVysledky(); kresliPravy(); }
+    if (!(document.activeElement && $levySeznam.contains(document.activeElement) && document.activeElement.type === 'search')) kresliLevy();   // do hledání v archivu se právě píše
+    kresliNaskladneno(); kresliHlavu(); kresliPatu();
+    if (!S.odlozeno) { kresliVysledky(); kresliSeznam(); }
   }
 
   const vybranaObj = () => (S.prehled && S.prehled.objednavky.find((o) => o.id === S.vybrana)) || null;
   const jeUpravitelna = (o) => !!o && (o.stav === 'otevrena' || o.stav === 'odeslano');   // i v archivu (majitel 5. 12.)
   const upravitelnaVybrana = () => { const o = vybranaObj(); return jeUpravitelna(o) ? o : null; };
 
+  /* ---------- ikony (jednoduché, černobílé) ---------- */
+  const kruh = (x, y, r) => 'M' + (x - r) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0';
+  const IKONY = {
+    stroje: 'M3 6.5h11a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2H3zM16 8.2h2.5M18.5 7.4v3.2M18.5 9h3M6.5 11.5 5.5 19a1 1 0 0 0 1 1h3.2a1 1 0 0 0 1-.9l.8-7.6M5.6 15.5h5.2',
+    vrtaky: 'M3 21l3.5-3.5M6.5 17.5l2-2 9-9L21 3l-3.5 4.5-9 9zM10 14l2.5-1M12.5 11.5l2.5-1M15 9l2-1',
+    acc: kruh(12, 12, 8.5) + kruh(12, 12, 2.2) + 'M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6',
+    rucni: 'M4 20l8.5-8.5M10.5 8.5l4-4 5 5-4 4zM12.5 6.5l5 5',
+    packout: 'M3 8h18v12H3zM9 8V5.5h6V8M3 12.5h18M10.5 12.5v2h3v-2',
+    obleceni: 'M8 4 3.5 6.5 5 11l2-.8V20h10v-9.8l2 .8 1.5-4.5L16 4a4 4 0 0 1-8 0z',
+    ochranky: 'M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z',
+    obecna: 'M9 3.5h6v3H9zM7.5 5H5.5v15.5h13V5h-2M8.5 11h7M8.5 15h7',
+    pohoda: 'M4 12h12M12 7l5 5-5 5M20 4v16',
+    excel: 'M5.5 3h13A1.5 1.5 0 0 1 20 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3zM4 9h16M4 15h16M10 3v18',
+    xml: 'M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5M10 12.5 8 15l2 2.5M14 12.5l2 2.5-2 2.5',
+    hledat: kruh(10.5, 10.5, 6.5) + 'M15.5 15.5l5 5',
+    krabice: 'M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9',
+    x: 'M7 7l10 10M17 7 7 17',
+  };
+  const ikona = (jmeno) => { const s = svg(IKONY[jmeno] || IKONY.obecna); s.setAttribute('class', 'ik'); s.setAttribute('aria-hidden', 'true'); return s; };
+  // druh objednávky (a tím ikona) podle názvu – ACC, Stroje, Fashion, Ochranky…
+  function druh(nazev) {
+    const t = J.norm(nazev);
+    if (/stroj/.test(t)) return 'stroje';
+    if (/acc|prislus/.test(t)) return 'acc';
+    if (/vrtak|bity/.test(t)) return 'vrtaky';
+    if (/packout|kufr|box/.test(t)) return 'packout';
+    if (/fashion|obleceni|tric|mikin|bund|kalhot|cepic/.test(t)) return 'obleceni';
+    if (/ochran|oop|rukavic|bryl|helm/.test(t)) return 'ochranky';
+    if (/rucni/.test(t)) return 'rucni';
+    return 'obecna';
+  }
+
+  /* ---------- horní lišta a upozornění ---------- */
   function kresliUcet() {
-    napln($ucet, 
-      el('span', null, S.ja.jmeno),
+    const m = S.prehled.pomocnik || {}, ted = new Date(S.prehled.ted);
+    napln($ucet,
+      el('span', { class: 'sklad-info' }, m.posledni_nacteni
+        ? 'Sklad z Pohody načten ' + J.kdy(m.posledni_nacteni, ted) + (m.nacteni_zdroj === 'export z Pohody' ? ' (z exportu)' : '')
+        : 'Sklad z Pohody zatím nebyl načten'),
+      m.tep ? (m.zadost_nacist && ted - new Date(m.zadost_nacist) < 600000 ? el('span', { class: 'slabe' }, 'čeká se na načtení…')
+        : btn('Načíst teď', () => akce(() => SB.rpc('nakup_nacist_ted'), 'Pomocník Pohoda si žádosti všimne do pár minut.'), 'maly')) : null,
+      el('span', { class: 'ja' }, el('span', { class: 'avatar' }, String(S.ja.jmeno || '?').trim().charAt(0).toUpperCase()),
+        el('b', null, S.ja.jmeno), S.ja.admin ? ' · správce' : null),
       S.ja.overeny ? null : btn(S.ja.heslo2 && !S.ja.odemceno ? 'Odemknout ceny' : 'Druhé heslo', oknoHeslo2, 'maly'),
-      S.ja.admin ? btn('Nastavení', oknoNastaveni, 'maly') : null,
-      btn('Odhlásit', async () => { await SB.odhlas(); obrazPrihlaseni(); }, 'maly'));
+      S.ja.admin ? btn('Nastavení', oknoNastaveni, 'tichy') : null,
+      btn('Odhlásit', async () => { await SB.odhlas(); obrazPrihlaseni(); }, 'tichy'));
   }
 
   function kresliUpozorneni() {
-    const u = [];
+    const u = [], m = S.prehled.pomocnik || {}, ted = new Date(S.prehled.ted);
     if (S.chybaSpojeni) u.push(el('div', { class: 'poznamka chyba' }, 'Nejde načíst data: ' + S.chybaSpojeni + ' Zkouším to znovu každou půlminutu.'));
+    if (m.tep) {
+      const min = (ted - new Date(m.tep)) / 60000, hm = ted.getHours() * 60 + ted.getMinutes();
+      if (min > 10 && hm >= 7 * 60 && hm <= 23 * 60 + 55) u.push(el('div', { class: 'poznamka chyba' }, 'Pomocník Pohoda neběží od ' + J.kdy(m.tep, ted) + ' – sklad se nenačítá a objednávky se samy do Pohody neposílají.'));
+      if (m.posledni_chyba && S.ja.admin && ted - new Date(m.chyba_at) < 86400000) u.push(el('div', { class: 'poznamka' }, 'Poslední chyba pomocníka (' + J.kdy(m.chyba_at, ted) + '): ' + m.posledni_chyba));
+    }
     if (!S.ja.overeny) {
       const ja = S.ja;
       u.push(el('div', { class: 'poznamka pozor' },
@@ -289,30 +349,9 @@
             : 'Druhé heslo máš. Nákupní ceny a údaje zákazníků se ti ukážou, až tě správce potvrdí (Nastavení → Uživatelé).'));
     }
     napln($upo, u);
-    $ramec.classList.toggle('s-upozornenim', u.length > 0);
   }
 
-  /* ---------- levý sloupec ---------- */
-  function stavPomocnika() {
-    const m = S.prehled.pomocnik || {}, ted = new Date(S.prehled.ted);
-    const radky = [];
-    radky.push(el('div', null, m.posledni_nacteni
-      ? 'Sklad z Pohody načten: ' + J.kdy(m.posledni_nacteni, ted) + (m.nacteni_zdroj === 'export z Pohody' ? ' (z exportu)' : '')
-      : 'Sklad z Pohody zatím nebyl načten.'));
-    if (m.tep) {
-      const min = (ted - new Date(m.tep)) / 60000, hm = ted.getHours() * 60 + ted.getMinutes();
-      if (min > 10 && hm >= 7 * 60 && hm <= 23 * 60 + 55) radky.push(el('div', null, stitek('Pomocník Pohoda neběží od ' + J.kdy(m.tep, ted), 'cer')));
-      if (m.posledni_chyba) radky.push(el('div', { class: 'male' }, 'Poslední chyba pomocníka (' + J.kdy(m.chyba_at, ted) + '): ' + m.posledni_chyba));
-    }
-    const n = Number(S.prehled.naskladneno) || 0;
-    radky.push(el('div', { class: 'radek' },
-      m.tep ? (m.zadost_nacist && ted - new Date(m.zadost_nacist) < 600000 ? el('span', { class: 'slabe' }, 'Čeká se na načtení…')
-        : btn('Načíst teď', () => akce(() => SB.rpc('nakup_nacist_ted'), 'Pomocník Pohoda si žádosti všimne do pár minut.'), 'maly')) : null,
-      el('button', { class: 'zvonek' + (n ? '' : ' nic'), type: 'button', title: 'Naskladněno pro zákazníky', onclick: oknoNaskladneno },
-        svg(ZVONEK), 'Naskladněno', el('b', null, n))));
-    return el('div', { class: 'sklad' }, radky);
-  }
-
+  /* ---------- levé menu ---------- */
   function kresliLevy() {
     const p = S.prehled, podle = {};
     for (const x of p.polozky) {
@@ -323,30 +362,45 @@
     const radek = (o) => {
       const s = podle[o.id] || { pocet: 0, kdo: '' };
       let pod;
-      if (o.stav === 'otevrena') pod = (s.pocet ? polozek(s.pocet) + (s.kdo ? ' · naposledy ' + s.kdo : '') : 'zatím prázdná');
-      else if (o.stav === 'ceka') pod = o.chyba ? 'chyba odeslání – otevři' : (o.odesila_od ? 'odesílá se do Pohody…' : polozek(s.pocet) + ' · čeká');
+      if (o.stav === 'otevrena') pod = [s.pocet ? s.kdo : 'zatím prázdná', J.den(o.zalozeno).replace(/ \d{4}$/, '')].filter(Boolean).join(' · ');
+      else if (o.stav === 'ceka') pod = o.chyba ? 'chyba odeslání – otevři' : (o.odesila_od ? 'odesílá se do Pohody…' : 'čeká na Pohodu');
       else pod = (o.cislo_pohoda ? 'č. ' + o.cislo_pohoda : (o.rucne ? 'uzavřeno' : 'odesláno')) + ' · ' + J.den(o.odeslano || o.uzavreno);
-      return el('button', { class: 'obj' + (o.id === S.vybrana ? ' vybrano' : ''), type: 'button', onclick: () => vyber(o.id) },
-        el('span', { class: 'n' }, el('span', null, o.nazev), o.stav === 'otevrena' ? el('span', { class: 'slabe male' }, J.den(o.zalozeno).replace(/ \d{4}$/, '')) : null),
-        el('small', { class: o.stav === 'ceka' && o.chyba ? 'cer' : '' }, pod));
+      return el('button', { class: 'obj' + (o.id === S.vybrana ? ' vybrano' : ''), type: 'button', onclick: () => vyber(o.id), title: o.nazev },
+        el('span', { class: 'ikona' }, ikona(druh(o.nazev))),
+        el('b', null, o.nazev),
+        el('small', { class: o.stav === 'ceka' ? (o.chyba ? 'cer' : 'zlu') : '' }, pod),
+        el('span', { class: 'pocet' }, s.pocet || ''));
     };
     const otevrene = p.objednavky.filter((o) => o.stav === 'otevrena').reverse();
     const cekaji = p.objednavky.filter((o) => o.stav === 'ceka');
     let archiv = p.objednavky.filter((o) => o.stav === 'odeslano');
     const q = J.norm(S.archiv);
     if (q) archiv = archiv.filter((o) => J.norm(o.nazev + ' ' + (o.cislo_pohoda || '') + ' ' + J.den(o.odeslano || o.uzavreno)).indexOf(q) >= 0);
-    const hledatArchiv = el('input', { type: 'search', placeholder: 'hledat v archivu', value: S.archiv,
-      oninput: (e) => { S.archiv = e.target.value; kresliLevy(); const i = $levy.querySelector('input[type=search]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } });
-    napln($levy, 
-      stavPomocnika(),
-      btn('Nová objednávka', oknoNova, 'hlavni nova'),
-      el('div', { class: 'oddil' }, 'Otevřené', el('span', { class: 'pocet-o' }, otevrene.length)),
+    const hledatArchiv = el('input', { type: 'search', class: 'hledat-archiv', placeholder: 'Hledat v archivu', value: S.archiv,
+      oninput: (e) => { S.archiv = e.target.value; kresliLevy(); const i = $levySeznam.querySelector('input[type=search]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } });
+    napln($levySeznam,
+      el('button', { class: 'btn nova', type: 'button', onclick: oknoNova }, '+ Nová objednávka'),
+      el('div', { class: 'oddil' }, 'Otevřené'),
       otevrene.length ? otevrene.map(radek) : el('div', { class: 'prazdno' }, 'Žádná – založ novou.'),
-      cekaji.length ? [el('div', { class: 'oddil' }, 'Čeká na Pohodu', el('span', { class: 'pocet-o' }, cekaji.length)), cekaji.map(radek)] : null,
-      el('div', { class: 'oddil' }, 'Archiv', el('span', { class: 'pocet-o' }, p.objednavky.filter((o) => o.stav === 'odeslano').length)),
+      cekaji.length ? [el('div', { class: 'oddil' }, 'Čeká na Pohodu'), cekaji.map(radek)] : null,
+      el('div', { class: 'oddil' }, 'Archiv'),
       p.objednavky.some((o) => o.stav === 'odeslano') ? hledatArchiv : null,
       archiv.length ? archiv.slice(0, 40).map(radek) : el('div', { class: 'prazdno' }, q ? 'Nic nenalezeno.' : 'Zatím nic uzavřeného.'),
       archiv.length > 40 ? el('div', { class: 'prazdno' }, 'a dalších ' + (archiv.length - 40) + ' – zpřesni hledání') : null);
+  }
+
+  // Naskladněno: modře vlevo dole, posledních 6 (zákazníci jen pro odemčeného člena)
+  const kdoZakaznik = (k) => k.jmeno || (k.eshop ? 'e-shop ' + k.eshop : '') || k.telefon || k.email || '–';
+  function kresliNaskladneno() {
+    const n = Number(S.prehled.naskladneno) || 0;
+    const sez = S.ja.overeny ? (S.naskladneno || []).slice(0, 6) : [];
+    napln($naskl, el('button', { class: 'naskl' + (n ? '' : ' nic'), type: 'button', onclick: oknoNaskladneno },
+      el('span', { class: 'naskl-hlava' }, ikona('krabice'), 'Naskladněno', el('b', null, n)),
+      !n ? el('span', { class: 'naskl-pod' }, 'Teď nic nečeká.')
+        : !S.ja.overeny ? el('span', { class: 'naskl-pod' }, 'Pro koho uvidíš po odemknutí druhým heslem.')
+          : [el('span', { class: 'naskl-seznam' }, sez.map((k) => el('span', { class: 'naskl-r' },
+              el('span', { class: 'kdo' }, kdoZakaznik(k)), el('span', { class: 'co' }, J.ks(k.kusu) + ' · ' + String(k.nazev || k.kod).replace(/^Milwaukee\s+/i, ''))))),
+            el('span', { class: 'naskl-pod' }, n > sez.length ? 'Zobrazit všech ' + n + ' →' : 'Otevřít a vyřídit →')]));
   }
 
   async function vyber(id) {
@@ -365,22 +419,12 @@
       if (r && r.id) vyber(r.id);
     };
     okno('Nová objednávka', [
-      el('p', { class: 'male' }, 'Vyber název, nebo napiš vlastní. Stejný název může mít víc objednávek – rozliší je datum založení.'),
-      el('div', { class: 'volby' }, (S.prehled.nazvy || []).map((n) => btn(n, () => zaloz(n)))),
+      el('p', { class: 'male' }, 'Vyber druh, nebo napiš vlastní název. Ikona se pozná podle názvu. Stejný název může mít víc objednávek – rozliší je datum založení.'),
+      el('div', { class: 'druhy' }, (S.prehled.nazvy || []).map((n) => el('button', { class: 'druh', type: 'button', onclick: () => zaloz(n) }, ikona(druh(n)), el('span', null, n)))),
       el('form', { class: 'radek', onsubmit: (e) => { e.preventDefault(); zaloz(vlastni.value); } }, vlastni, el('button', { class: 'btn hlavni', type: 'submit' }, 'Založit'))]);
   }
 
-  /* ---------- prostřední sloupec: přidávání ---------- */
-  function kresliStredHlavu() {
-    const o = vybranaObj();
-    napln($stredHlava, upravitelnaVybrana()
-      ? el('div', { class: 'pridat-do' }, el('span', { class: 'male' }, o.stav === 'odeslano' ? 'Přidáváš do objednávky v archivu' : 'Přidáváš do'),
-          el('h1', null, o.nazev))
-      : el('div', { class: 'poznamka' }, o ? 'Objednávka čeká na Pohodu – teď do ní přidávat nejde. Až bude v archivu, zase to půjde.'
-        : 'Vyber vlevo objednávku, nebo založ novou – pak můžeš přidávat.'));
-    $rychle.disabled = !upravitelnaVybrana();
-  }
-
+  /* ---------- přidávání: jedno pole pro čtečku i hledání ---------- */
   // „Už objednáno 3 kusy – ACC (Petr)“ napříč otevřenými objednávkami
   function uzObjednano(kod) {
     const nazvy = {};
@@ -391,7 +435,7 @@
 
   async function pridej1(kod, mnozstvi, volnyNazev) {
     const o = upravitelnaVybrana();
-    if (!o) { hlaska('Nejdřív vyber vlevo objednávku.', true); return null; }
+    if (!o) { hlaska('Nejdřív vlevo vyber objednávku.', true); return null; }
     try {
       const r = await SB.rpc('nakup_pridat', { p_objednavka: o.id, p_kod: kod, p_mnozstvi: mnozstvi, p_volny_nazev: volnyNazev || null });
       if (r && !r.nenalezeno) nacti();
@@ -399,29 +443,35 @@
     } catch (e) { hlaska(e.message, true); return null; }
   }
 
-  // Čtečka pípá rychle za sebou: pole se hned vyprázdní pro další kód a požadavky jdou na server popořadě.
+  // Enter: kód / EAN (+ mezera a počet) jako dřív – čtečka pípá rychle za sebou, pole se hned vyprázdní a požadavky jdou popořadě.
+  // Když hledání napsaného textu našlo právě jeden výrobek, přidá se ten.
   let frontaRychle = Promise.resolve();
   function rychleZadani() {
-    const text = $rychle.value, z = J.rozeberRychle(text);
+    const text = $pole.value, z = J.rozeberRychle(text);
     if (!z) return;
-    if (!(z.mnozstvi >= 1 && z.mnozstvi <= 100000)) { rychlaZprava('chyba', 'Počet kusů musí být 1 až 100 000.'); return; }
-    $rychle.value = '';
-    frontaRychle = frontaRychle.then(() => rychle1(z, text));
+    if (!(z.mnozstvi >= 1 && z.mnozstvi <= 100000)) { pridatZprava('chyba', 'Počet kusů musí být 1 až 100 000.'); return; }
+    const jediny = S.vysledky && S.vysledky.length === 1 && S.vysledkyPro === text ? S.vysledky[0] : null;   // jen výsledky přesně k napsanému textu
+    $pole.value = '';
+    zrusHledani();
+    frontaRychle = frontaRychle.then(() => rychle1(jediny ? { kod: jediny.kod, mnozstvi: z.mnozstvi } : z, text));
   }
   async function rychle1(z, text) {
-    const vrat = () => { if (!$rychle.value) { $rychle.value = text; $rychle.select(); } };   // vrátí napsané, jen když mezitím nepíšeš další
+    const vrat = () => { if (!$pole.value) { $pole.value = text; $pole.select(); priHledani(text); } };   // vrátí napsané, jen když mezitím nepíšeš další
     const r = await pridej1(z.kod, z.mnozstvi);
     if (!r) { vrat(); return; }
     if (r.nenalezeno) {
-      rychlaZprava('pozor', 'Kód „' + z.kod + '“ v katalogu Milwaukee z Pohody není. Zkontroluj ho, nebo ho přidej jako volnou položku.',
+      pridatZprava('pozor', 'Kód „' + z.kod + '“ v katalogu Milwaukee z Pohody není. Vyber výrobek z nabídky pod polem, nebo ho přidej jako volnou položku.',
         btn('Přidat jako volnou položku', () => oknoVolna(z.kod, z.mnozstvi), 'maly'));
       vrat();
       return;
     }
-    rychlaZprava('ok', 'Přidáno ' + J.ks(r.pridano) + ': ' + r.kod + ' ' + r.nazev + (r.celkem > r.pridano ? ' – v objednávce teď ' + J.ks(r.celkem) : '') + '.');
+    pridatZprava('ok', 'Přidáno ' + J.ks(r.pridano) + ': ' + r.kod + ' ' + r.nazev + (r.celkem > r.pridano ? ' – v objednávce teď ' + J.ks(r.celkem) : '') + '.');
   }
-  function rychlaZprava(typ, text, tlacitko) {
-    napln($rychleZprava, el('div', { class: 'poznamka ' + typ }, text, tlacitko ? [' ', tlacitko] : null));
+  let casZpravy = null;
+  function pridatZprava(typ, text, tlacitko) {
+    napln($poleZprava, el('div', { class: 'poznamka ' + typ }, text, tlacitko ? [' ', tlacitko] : null));
+    clearTimeout(casZpravy);
+    if (typ === 'ok') casZpravy = setTimeout(() => napln($poleZprava), 6000);
   }
 
   function oknoVolna(kod, mnozstvi) {
@@ -431,7 +481,7 @@
     okno('Volná položka', el('form', { onsubmit: async (e) => {
       e.preventDefault();
       const r = await pridej1(k.value.trim(), parseInt(m.value, 10) || 1, n.value.trim());
-      if (r && !r.nenalezeno) { zavri(); $rychle.value = ''; rychlaZprava('ok', 'Přidáno ' + J.ks(r.pridano) + ': ' + r.kod + ' ' + r.nazev + (r.volna ? ' (není v Pohodě).' : '.')); }
+      if (r && !r.nenalezeno) { zavri(); $pole.value = ''; zrusHledani(); pridatZprava('ok', 'Přidáno ' + J.ks(r.pridano) + ': ' + r.kod + ' ' + r.nazev + (r.volna ? ' (není v Pohodě).' : '.')); }
     } },
       el('p', { class: 'male' }, 'Artikl, který v Pohodě nemá kartu. V objednávce bude označený „není v Pohodě“ a do Pohody půjde jako textový řádek s kódem.'),
       el('label', { class: 'pole' }, 'Kód', k),
@@ -442,21 +492,22 @@
   }
 
   let casHledani = null;
+  function zrusHledani() { clearTimeout(casHledani); S.cisloHledani++; S.hledani = ''; S.vysledky = S.vysledkyPro = null; kresliVysledky(); }
   function priHledani(q) {
-    S.hledani = q;
+    S.hledani = q; S.vysledkyPro = null;   // staré výsledky už k textu nepatří
     clearTimeout(casHledani);
     if (J.norm(q).length < 2) { S.cisloHledani++; S.vysledky = null; kresliVysledky(); return; }
     casHledani = setTimeout(hledej, 110);
   }
   async function hledej() {
-    const c = ++S.cisloHledani;
+    const c = ++S.cisloHledani, q = S.hledani;
     try {
-      const v = await SB.rpc('nakup_hledej', { p_q: S.hledani });
+      const v = await SB.rpc('nakup_hledej', { p_q: q });
       if (c !== S.cisloHledani) return;
-      S.vysledky = v || [];
+      S.vysledky = v || []; S.vysledkyPro = q;
     } catch (e) {
       if (c !== S.cisloHledani) return;
-      S.vysledky = []; hlaska(e.message, true);
+      S.vysledky = []; S.vysledkyPro = null; hlaska(e.message, true);
     }
     kresliVysledky();
   }
@@ -467,23 +518,29 @@
     return el('img', { class: 'fotka', src: u, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer',
       onerror: (e) => e.target.replaceWith(el('div', { class: 'fotka-neni' })) });
   }
-  const ramek = (text, trida, title) => el('span', { class: 'ramek' + (trida ? ' ' + trida : ''), title: title || null }, text);
-  function skladem(stav, objednano) {
-    return [Number(stav) > 0 ? ramek('Skladem ' + J.mnoz(stav), 'zel') : ramek('Není skladem', 'sede'),
-      Number(objednano) > 0 ? ramek('Objednáno ' + J.mnoz(objednano), null, 'V Pohodě už objednáno u dodavatele ' + J.mnoz(objednano) + ' ks') : null];
-  }
-  const cenaRamek = (popis, castka, pod) => el('span', { class: 'ramek cena-r' }, el('small', null, popis), el('b', null, J.kc(castka)), pod ? el('small', null, pod) : null);
-  // „Naposled koupeno“ jen ze skutečných příjemek (pohyby); „Ceník“ = nákupní cena z karty v Pohodě
-  function cenyRamky(c) {
+  // rámeček stejné výšky: popisek vlevo, číslo vpravo
+  const ramek = (popis, hodnota, trida, title) => el('span', { class: 'ramek' + (trida ? ' ' + trida : ''), title: title || null }, el('span', null, popis), hodnota != null ? el('b', null, hodnota) : null);
+  const ramkySkladu = (stav, objednano) => [
+    ramek('Skladem', J.mnoz(stav || 0), Number(stav) > 0 ? 'zel' : 'ne'),
+    ramek('Objednáno', Number(objednano) > 0 ? J.mnoz(objednano) : '–', null, Number(objednano) > 0 ? 'V Pohodě už objednáno u dodavatele ' + J.mnoz(objednano) + ' ks' : null)];
+  // „Naposled zakoupeno“ jen ze skutečných příjemek (pohyby); „Ceníková“ = nákupní cena z karty v Pohodě (když chybí, vážená)
+  function naposledCena(c) {
     if (!S.ja.ceny) return null;
-    if (!c || (c.cenikova == null && !(c.zdroj === 'pohyby' && c.posledni_cena != null) && c.vazena == null)) return el('span', { class: 'slabe male' }, 'Nákupní cena není v Pohodě.');
-    return [c.zdroj === 'pohyby' && c.posledni_cena != null ? cenaRamek('Naposled zakoupeno', c.posledni_cena, c.posledni_datum ? J.den(c.posledni_datum) : null) : null,
-      c.cenikova != null ? cenaRamek('Ceníková cena', c.cenikova) : c.vazena != null ? cenaRamek('Vážená cena', c.vazena) : null];
+    return c && c.zdroj === 'pohyby' && c.posledni_cena != null
+      ? [el('b', null, J.kc(c.posledni_cena)), c.posledni_datum ? el('small', null, J.den(c.posledni_datum)) : null]
+      : el('span', { class: 'slabe' }, '–');
+  }
+  function cenikCena(c) {
+    if (!S.ja.ceny) return null;
+    return c && c.cenikova != null ? el('b', null, J.kc(c.cenikova))
+      : c && c.vazena != null ? [el('b', null, J.kc(c.vazena)), el('small', null, 'vážená')]
+        : el('span', { class: 'slabe' }, 'není v Pohodě');
   }
 
   function kresliVysledky() {
+    $vysledky.hidden = S.vysledky == null || !!S.skryteVysledky;
     if (S.vysledky == null) { napln($vysledky); return; }
-    if (!S.vysledky.length) { napln($vysledky, el('div', { class: 'poznamka' }, 'Nic nenalezeno. Zkus jiné slovo, nebo artikl přidej přes Rychlé zadání jako volnou položku.')); return; }
+    if (!S.vysledky.length) { napln($vysledky, el('div', { class: 'vysl-prazdno' }, 'Nic nenalezeno. Zkus jiné slovo. Kód, který v Pohodě není, přidáš Enterem jako volnou položku.')); return; }
     const muze = !!upravitelnaVybrana();
     napln($vysledky, S.vysledky.map((v) => {
       const pocet = el('input', { type: 'number', class: 'pocet', min: '1', max: '100000', value: '1', 'aria-label': 'Počet kusů' });
@@ -491,85 +548,69 @@
         const n = parseInt(pocet.value, 10);
         if (!(n >= 1)) { pocet.focus(); return; }
         const r = await pridej1(v.kod, n);
-        if (r && !r.nenalezeno) { pocet.value = '1'; pocet.blur(); hlaska('Přidáno ' + J.ks(r.pridano) + ': ' + r.nazev + (r.celkem > r.pridano ? ' (v objednávce ' + J.ks(r.celkem) + ')' : '')); }
+        if (r && !r.nenalezeno) { pocet.value = '1'; pocet.blur(); pridatZprava('ok', 'Přidáno ' + J.ks(r.pridano) + ': ' + r.kod + ' ' + r.nazev + (r.celkem > r.pridano ? ' – v objednávce teď ' + J.ks(r.celkem) : '') + '.'); }
       };
       pocet.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pridat(); } });
       const uz = uzObjednano(v.kod);
       return el('div', { class: 'vysledek' },
         obrazek(v.kod, v.fotka),
-        el('div', null,
-          el('div', { class: 'kod' }, v.kod, v.ean ? ' · EAN ' + v.ean : ''),
-          el('div', { class: 'nazev' }, v.nazev),
-          el('div', { class: 'ramky' }, skladem(v.stav, v.objednano), cenyRamky(v)),
-          uz.length ? el('div', { class: 'uz' }, 'Už objednáno ' + uz.join('; ')) : null,
-          el('div', { class: 'pridani' }, pocet, el('button', { class: 'btn hlavni', type: 'button', disabled: !muze, onclick: pridat }, 'Přidat'))));
+        el('div', { class: 'vyr' },
+          el('div', { class: 'r1' }, el('span', { class: 'kod' }, v.kod), v.ean ? ' · EAN ' + v.ean : ''),
+          el('div', { class: 'nazev', title: v.nazev }, v.nazev),
+          uz.length ? el('div', { class: 'uz' }, 'Už objednáno ' + uz.join('; ')) : null),
+        ramkySkladu(v.stav, v.objednano)[0],
+        el('div', { class: 'cena p' }, cenikCena(v)),
+        pocet,
+        el('button', { class: 'btn hlavni', type: 'button', disabled: !muze, onclick: pridat }, 'Přidat'));
     }));
   }
 
-  /* ---------- pravý sloupec: vybraná objednávka ---------- */
-  function kresliPravy() {
-    const o = vybranaObj(), d = S.detail;
-    if (!o) { napln($pravy, el('div', { class: 'poznamka' }, 'Tady uvidíš vybranou objednávku: položky, množství, kdo co přidal a pro koho.')); return; }
-    if (!d) { napln($pravy, el('p', { class: 'cekani' }, 'Načítám objednávku…')); return; }
-    const otevrena = o.stav === 'otevrena', admin = S.ja.admin;
-    const ceny = {}, kat = {}, proKoho = {}, pridali = {};
+  /* ---------- vybraná objednávka ---------- */
+  function soucty(d) {
+    const ceny = {};
     d.ceny.forEach((c) => { ceny[c.kod] = c; });
-    d.katalog.forEach((k) => { kat[k.kod] = k; });
-    d.pro_koho.forEach((k) => { (proKoho[k.polozka_id] = proKoho[k.polozka_id] || []).push(k); });
-    d.historie.forEach((h) => {
-      if (h.akce !== 'pridal' || !h.polozka_id) return;
-      const p = pridali[h.polozka_id] || (pridali[h.polozka_id] = {});
-      p[h.kdo_jmeno || h.kdo] = (p[h.kdo_jmeno || h.kdo] || 0) + (h.kusu || 0);
-    });
     let soucet = 0, bezCeny = 0, kusu = 0;
-    const upravit = jeUpravitelna(o);
-    // naposledy přidané nahoře (podle posledního „přidal“ v historii – změna počtu tlačítky +/− položkou nehýbe)
-    const naposled = {};
-    d.historie.forEach((h) => { if (h.akce === 'pridal' && h.polozka_id && !(naposled[h.polozka_id] > h.kdy)) naposled[h.polozka_id] = h.kdy; });
-    const poradi = d.polozky.slice().sort((a, b) => String(naposled[b.id] || b.pridano).localeCompare(String(naposled[a.id] || a.pridano)));
-    const radky = poradi.map((p) => {
-      const c = ceny[p.kod], k = kat[p.kod], pk = proKoho[p.id] || [];
-      const cena = J.cenaNakupu(c);
+    d.polozky.forEach((p) => {
+      const cena = J.cenaNakupu(ceny[p.kod]);
       kusu += p.mnozstvi;
       if (cena != null) soucet += cena * p.mnozstvi; else bezCeny++;
-      const kdo = Object.keys(pridali[p.id] || {});
-      const kdoText = kdo.length > 1 ? kdo.map((j) => j + ' ' + pridali[p.id][j] + ' ks').join(', ') : (p.pridal_jmeno || p.pridal);
-      const pocet = el('input', { type: 'number', min: '1', max: '100000', value: p.mnozstvi, 'aria-label': 'Počet kusů',
-        onchange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n !== p.mnozstvi) akce(() => SB.rpc('nakup_mnozstvi', { p_polozka: p.id, p_nove: n })); else e.target.value = p.mnozstvi; },
-        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } });
-      const o1 = (n) => akce(() => SB.rpc('nakup_mnozstvi', { p_polozka: p.id, p_o_kolik: n }));
-      return el('div', { class: 'polozka' },
-        el('div', { class: 'p-foto' }, obrazek(p.kod, k && k.fotka),
-          p.volna ? ramek('Není v Pohodě', 'zlu') : (k ? skladem(k.stav, k.objednano) : ramek('Už není v katalogu', 'sede'))),
-        el('div', { class: 'p-telo' },
-          el('div', { class: 'kod' }, p.kod, el('span', { class: 'kdo' }, ' · Přidal ' + kdoText + ' · ' + J.kdy(p.pridano, S.prehled.ted))),
-          el('div', { class: 'nazev' }, p.nazev),
-          el('div', { class: 'ramky' }, cenyRamky(c)),
-          proKohoPole(p, pk, upravit)),
-        el('div', { class: 'p-vpravo' },
-          upravit
-            ? el('div', { class: 'radek' },
-                el('span', { class: 'kroky' }, el('button', { type: 'button', disabled: p.mnozstvi <= 1, 'aria-label': 'Ubrat', onclick: () => o1(-1) }, '−'), pocet,
-                  el('button', { type: 'button', 'aria-label': 'Přidat', onclick: () => o1(1) }, '+')),
-                el('button', { class: 'krizek', type: 'button', title: 'Smazat položku', 'aria-label': 'Smazat položku', onclick: async () => {
-                  if (await potvrd('Smazat položku?', el('p', null, p.kod + ' ' + p.nazev + ' (' + J.ks(p.mnozstvi) + '). V historii objednávky zůstane zapsáno, kdo ji smazal.'), 'Smazat')) akce(() => SB.rpc('nakup_smazat', { p_polozka: p.id }), 'Položka smazána.');
-                } }, '×'))
-            : el('b', { class: 'ks' }, J.ks(p.mnozstvi)),
-          S.ja.ceny ? (cena != null ? el('div', { class: 'celkem' }, el('small', null, J.ks(p.mnozstvi) + ' × ' + J.kc(cena)), el('span', { class: 'ramek velky' }, J.kc(cena * p.mnozstvi)))
-            : el('div', { class: 'celkem slabe male' }, 'bez nákupní ceny')) : null));
     });
+    return { soucet, bezCeny, kusu };
+  }
 
-    const stavText = otevrena ? 'Otevřená · založil ' + (o.zalozil_jmeno || o.zalozil) + ' ' + J.kdy(o.zalozeno, S.prehled.ted)
-      : o.stav === 'ceka' ? 'Čeká na Pohodu · uzavřel ' + (o.uzavrel_jmeno || o.uzavrel) + ' ' + J.kdy(o.uzavreno, S.prehled.ted)
-        : 'V archivu · ' + (o.cislo_pohoda ? 'číslo z Pohody ' + o.cislo_pohoda : (o.rucne ? 'uzavřeno' : 'odesláno')) + ' · ' + J.den(o.odeslano || o.uzavreno);
-    // otevřenou objednávku správce uzavírá tlačítky dole (stažením jde rovnou do archivu); jinak jen stáhnout znovu
-    const dole = otevrena && admin;
-    const tl = [btn('Historie', () => oknoHistorie(o, d), 'maly'),
-      d.polozky.length && !dole ? btn('Excel pro dodavatele', () => excel(o, d), 'maly') : null,
-      d.polozky.length && !dole ? btn('Stáhnout XML', async () => {
+  function kresliHlavu() {
+    const o = vybranaObj(), d = S.detail, ted = S.prehled.ted;
+    const muze = !!upravitelnaVybrana();
+    $pole.disabled = !muze;
+    $pole.placeholder = muze ? 'Přidat výrobek – pípni čtečkou, nebo napiš kód, EAN či název'
+      : o ? 'Objednávka čeká na Pohodu – teď do ní přidávat nejde' : 'Nejdřív vlevo vyber objednávku, nebo založ novou';
+    if (!o) { napln($hlava, el('div', { class: 'titul' }, el('h1', null, 'Vyber objednávku'), el('div', { class: 'meta' }, 'Vlevo vyber objednávku, nebo založ novou.'))); return; }
+    const admin = S.ja.admin;
+    const meta = o.stav === 'otevrena' ? 'Založil ' + (o.zalozil_jmeno || o.zalozil) + ' ' + J.kdy(o.zalozeno, ted)
+      : o.stav === 'ceka' ? 'Uzavřel ' + (o.uzavrel_jmeno || o.uzavrel) + ' ' + J.kdy(o.uzavreno, ted)
+        : (o.cislo_pohoda ? 'Číslo z Pohody ' + o.cislo_pohoda : (o.rucne ? 'Uzavřeno' : 'Odesláno')) + ' · ' + J.den(o.odeslano || o.uzavreno);
+    const stav = o.stav === 'otevrena' ? el('span', { class: 'stav-obj zel' }, 'Otevřená')
+      : o.stav === 'ceka' ? el('span', { class: 'stav-obj zlu' }, 'Čeká na Pohodu') : el('span', { class: 'stav-obj' }, 'V archivu');
+    const s = o.stav !== 'otevrena' && d && d.polozky.length;
+    napln($hlava,
+      el('span', { class: 'velka-ikona' }, ikona(druh(o.nazev))),
+      el('div', { class: 'titul' }, el('h1', null, o.nazev), el('div', { class: 'meta' }, meta)),
+      stav,
+      el('span', { class: 'mezera' }),
+      s ? btn('Excel pro dodavatele', () => excel(o, d)) : null,
+      s ? btn('Stáhnout XML', async () => {
         if (o.stav !== 'odeslano' || await potvrd('Stáhnout XML znovu?', el('p', null, 'Objednávka už je v archivu. Když XML znovu naimportuješ do Pohody, vznikne tam druhá celá objednávka. Na doplněné kusy raději založ novou objednávku.'), 'Stáhnout')) stahniXml(o, d);
-      }, 'maly') : null];
-    const info = [];
+      }) : null,
+      o.stav !== 'otevrena' && admin ? btn('Zkopírovat do nové', async () => {
+        const r = await akce(() => SB.rpc('nakup_kopirovat', { p_objednavka: o.id }), 'Kopie založena mezi otevřenými.');
+        if (r && r.id) vyber(r.id);
+      }) : null,
+      btn('Historie', () => { if (S.detail) oknoHistorie(o, S.detail); }, null));
+  }
+
+  // poznámky nad seznamem: archiv, čekání na Pohodu (stav pomocníka, ruční založení, vrácení)
+  function infoObjednavky(o) {
+    const info = [], admin = S.ja.admin;
     if (o.stav === 'odeslano') info.push(el('div', { class: 'poznamka' }, 'Objednávka je v archivu. Artikly, počty i pro koho jde dál upravovat – do Pohody se ale změny samy nepropíšou.'));
     if (o.stav === 'ceka') {
       const odesilani = S.prehled.pomocnik && S.prehled.pomocnik.odesilat;
@@ -589,42 +630,111 @@
         btn('Označit jako založenou v Pohodě', () => oknoRucne(o), 'maly'),
         o.odesila_od && !o.chyba ? null : btn('Vrátit mezi otevřené', () => akce(() => SB.rpc('nakup_vratit', { p_objednavka: o.id }), 'Objednávka je zpět mezi otevřenými.'), 'maly')));
     }
-    if (o.stav !== 'otevrena' && admin) tl.push(btn('Zkopírovat do nové', async () => {
-      const r = await akce(() => SB.rpc('nakup_kopirovat', { p_objednavka: o.id }), 'Kopie založena mezi otevřenými.');
-      if (r && r.id) vyber(r.id);
-    }, 'maly'));
-
-    napln($pravy, 
-      el('div', { class: 'hlava-obj' }, el('h1', null, o.nazev), el('div', { class: 'tl' }, tl)),
-      el('div', { class: 'pod' }, stavText),
-      info,
-      radky.length ? radky : el('div', { class: 'poznamka' }, 'Objednávka je zatím prázdná. Přidej první položku přes Rychlé zadání nebo Hledání.'),
-      radky.length ? el('div', { class: 'soucet' },
-        el('span', null, polozek(d.polozky.length) + ' · ' + J.ks(kusu)),
-        S.ja.ceny ? el('span', null, 'Součet v nákupních cenách ', el('b', null, J.kc(soucet)), bezCeny ? el('span', { class: 'slabe male' }, ' (' + bezCeny + '× bez ceny)') : null) : null) : null,
-      dole ? el('div', { class: 'pata-obj' },
-        btn('Zrušit objednávku', async () => {
-          if (await potvrd('Zrušit objednávku „' + o.nazev + '“?', el('p', null, 'Objednávka zmizí ze seznamu. Nic se nemaže – v databázi zůstane i s historií.'), 'Zrušit objednávku')) akce(() => SB.rpc('nakup_zrusit', { p_objednavka: o.id }), 'Objednávka zrušena.');
-        }),
-        el('span', { class: 'vpravo' }),
-        el('button', { class: 'btn', type: 'button', disabled: !d.polozky.length, title: 'Stáhne Excel a objednávku přesune do archivu', onclick: () => uzavriStazenim(o, d, 'excel') }, 'Excel pro dodavatele'),
-        el('button', { class: 'btn', type: 'button', disabled: !d.polozky.length, title: 'Stáhne XML pro Pohodu a objednávku přesune do archivu', onclick: () => uzavriStazenim(o, d, 'xml') }, 'Stáhnout XML'),
-        el('button', { class: 'btn hlavni', type: 'button', disabled: !d.polozky.length, onclick: () => oknoUzavrit(o, d, soucet, bezCeny, kusu) }, 'Uzavřít a odeslat do Pohody')) : null,
-      dole && d.polozky.length ? el('p', { class: 'vysvetlivka vpravo-t' }, 'Excel nebo XML se stáhne a objednávka se tím uzavře a přesune do archivu, kde ji jde dál upravovat.') : null,
-      otevrena && !admin && radky.length ? el('p', { class: 'vysvetlivka' }, 'Uzavřít a odeslat objednávku do Pohody smí jen správce.') : null);
+    return info;
   }
 
-  function oknoUzavrit(o, d, soucet, bezCeny, kusu) {
-    const volne = d.polozky.filter((p) => p.volna);
+  function kresliSeznam() {
+    const o = vybranaObj(), d = S.detail;
+    if (!o) { napln($seznam, el('div', { class: 'poznamka' }, 'Tady uvidíš vybranou objednávku: položky, počty, kdo co přidal a pro koho.')); return; }
+    if (!d) { napln($seznam, el('p', { class: 'cekani' }, 'Načítám objednávku…')); return; }
+    const upravit = jeUpravitelna(o), ted = S.prehled.ted;
+    const ceny = {}, kat = {}, proKoho = {}, pridali = {}, naposled = {};
+    d.ceny.forEach((c) => { ceny[c.kod] = c; });
+    d.katalog.forEach((k) => { kat[k.kod] = k; });
+    d.pro_koho.forEach((k) => { (proKoho[k.polozka_id] = proKoho[k.polozka_id] || []).push(k); });
+    d.historie.forEach((h) => {
+      if (h.akce !== 'pridal' || !h.polozka_id) return;
+      const p = pridali[h.polozka_id] || (pridali[h.polozka_id] = {});
+      p[h.kdo_jmeno || h.kdo] = (p[h.kdo_jmeno || h.kdo] || 0) + (h.kusu || 0);
+      if (!(naposled[h.polozka_id] > h.kdy)) naposled[h.polozka_id] = h.kdy;
+    });
+    // naposledy přidané nahoře (podle posledního „přidal“ v historii – změna počtu tlačítky +/− položkou nehýbe)
+    const poradi = d.polozky.slice().sort((a, b) => String(naposled[b.id] || b.pridano).localeCompare(String(naposled[a.id] || a.pridano)));
+    const radky = poradi.map((p) => {
+      const c = ceny[p.kod], k = kat[p.kod], zak = proKohoPole(p, proKoho[p.id] || [], upravit);
+      const cena = J.cenaNakupu(c);
+      const kdo = Object.keys(pridali[p.id] || {});
+      const kdoText = kdo.length > 1 ? kdo.map((j) => j + ' ' + pridali[p.id][j] + ' ks').join(', ') : (p.pridal_jmeno || p.pridal);
+      const o1 = (n) => akce(() => SB.rpc('nakup_mnozstvi', { p_polozka: p.id, p_o_kolik: n }));
+      const pocet = el('input', { type: 'number', min: '1', max: '100000', value: p.mnozstvi, 'aria-label': 'Počet kusů',
+        onchange: (e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n !== p.mnozstvi) akce(() => SB.rpc('nakup_mnozstvi', { p_polozka: p.id, p_nove: n })); else e.target.value = p.mnozstvi; },
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } });
+      return el('div', { class: 'mrizka polozka' },
+        el('div', { class: 'p-foto' }, obrazek(p.kod, k && k.fotka)),
+        el('div', { class: 'vyr' },
+          el('div', { class: 'r1' }, el('span', { class: 'kod' }, p.kod), ' · Přidal ' + kdoText + ' · ' + J.kdy(p.pridano, ted)),
+          el('div', { class: 'nazev', title: p.nazev }, p.nazev)),
+        el('div', { class: 'cena p' }, naposledCena(c)),
+        el('div', { class: 'cena p' }, cenikCena(c)),
+        upravit
+          ? el('span', { class: 'kroky' }, el('button', { type: 'button', disabled: p.mnozstvi <= 1, 'aria-label': 'Ubrat', onclick: () => o1(-1) }, '−'), pocet,
+              el('button', { type: 'button', 'aria-label': 'Přidat', onclick: () => o1(1) }, '+'))
+          : el('b', { class: 'ks-pevne' }, J.ks(p.mnozstvi)),
+        el('div', { class: 'celkem-r p' }, S.ja.ceny ? (cena != null ? [el('b', null, J.kc(cena * p.mnozstvi)), el('small', null, p.mnozstvi + ' × ' + J.kc(cena))]
+          : el('small', null, 'bez nákupní ceny')) : null),
+        upravit ? el('button', { class: 'smazat', type: 'button', title: 'Smazat položku', 'aria-label': 'Smazat položku', onclick: async () => {
+          if (await potvrd('Smazat položku?', el('p', null, p.kod + ' ' + p.nazev + ' (' + J.ks(p.mnozstvi) + '). V historii objednávky zůstane zapsáno, kdo ji smazal.'), 'Smazat')) akce(() => SB.rpc('nakup_smazat', { p_polozka: p.id }), 'Položka smazána.');
+        } }, ikona('x')) : el('span'),
+        el('div', { class: 'radek2' },
+          p.volna ? [ramek('Není v Pohodě', null, 'zlu'), el('span')] : k ? ramkySkladu(k.stav, k.objednano) : [ramek('Už není v katalogu', null, 'sede'), el('span')],
+          zak.pole),
+        zak.navic ? el('div', { class: 'radek3' }, zak.navic) : null);
+    });
+    const hlavicka = el('div', { class: 'mrizka hlavicka-sez' }, el('span'), el('span', null, 'Výrobek · nejnovější nahoře'),
+      el('span', { class: 'p' }, S.ja.ceny ? 'Naposled zakoupeno' : ''), el('span', { class: 'p' }, S.ja.ceny ? 'Ceníková cena' : ''), el('span', { class: 's' }, 'Počet'), el('span', { class: 'p' }, S.ja.ceny ? 'Celkem' : ''), el('span'));
+    napln($seznam, infoObjednavky(o),
+      radky.length ? [hlavicka, radky] : el('div', { class: 'poznamka' }, 'Objednávka je zatím prázdná. Přidej první výrobek polem nahoře – pípni čtečkou, nebo napiš kód či název.'));
+  }
+
+  function kresliPatu() {
+    const o = vybranaObj(), d = S.detail;
+    if (!o || !d) { napln($pata); return; }
+    const t = soucty(d), otevrena = o.stav === 'otevrena', admin = S.ja.admin, upravit = jeUpravitelna(o);
+    napln($pata,
+      el('div', { class: 'soucet' },
+        el('span', null, polozek(d.polozky.length) + ' · ' + J.ks(t.kusu) + (S.ja.ceny ? ' · v nákupních cenách' : '')),
+        S.ja.ceny ? el('b', null, J.kc(t.soucet), t.bezCeny ? el('small', null, ' (' + t.bezCeny + '× bez ceny)') : null) : null),
+      el('span', { class: 'mezera' }),
+      upravit ? el('span', { class: 'samo' }, 'Všechno se ukládá samo.') : null,
+      upravit ? el('button', { class: 'btn velke modre', type: 'button', onclick: () => ulozitNeuzavirat(o) }, otevrena ? 'Uložit a neuzavírat' : 'Uložit') : null,
+      otevrena && admin ? el('button', { class: 'btn velke hlavni', type: 'button', onclick: () => oknoUkoncit(o, d) }, 'Ukončit objednávku…') : null,
+      otevrena && !admin ? el('span', { class: 'samo' }, 'Ukončit ji smí jen správce.') : null);
+  }
+
+  // „Uložit a neuzavírat“: všechno se ukládá samo – tlačítko jen dopíše rozepsané políčko, počká na uložení a potvrdí to.
+  async function ulozitNeuzavirat(o) {
+    const a = document.activeElement;
+    if (a && $seznam.contains(a)) a.blur();
+    $seznam.querySelectorAll('.zak-pole').forEach((r) => { const i = r.querySelector('input.zak:not([disabled])'); if (i) i.dispatchEvent(new Event('change')); });   // rozepsané „pro koho“ uložit hned (nečekat 0,9 s); beze změny se nic neposílá
+    await new Promise((r) => setTimeout(r, 0));   // ať se rozběhne uložení spuštěné opuštěním políčka
+    for (let i = 0; i < 100 && (ukladaSe > 0 || bezi > 0); i++) await new Promise((r) => setTimeout(r, 100));
+    const chyba = ukladaSe > 0 || bezi > 0 || chybUlozeni > 0 || $seznam.querySelector('.ulozeno.chyba');
+    chybUlozeni = 0;
+    if (chyba) { hlaska('Něco se neuložilo – zkontroluj počty a „Pro koho“ u položek a zadej je znovu.', true); return; }
+    hlaska('Uloženo. Objednávka „' + o.nazev + '“ zůstává ' + (o.stav === 'otevrena' ? 'otevřená.' : 'v archivu.'));
+  }
+
+  function oknoUkoncit(o, d) {
+    const t = soucty(d), prazdna = !d.polozky.length, volne = d.polozky.filter((p) => p.volna);
     const odesilani = S.prehled.pomocnik && S.prehled.pomocnik.odesilat;
-    okno('Uzavřít objednávku „' + o.nazev + '“', [
-      el('p', null, polozek(d.polozky.length) + ', ' + J.ks(kusu) + (S.ja.ceny ? ', součet v nákupních cenách ' + J.kc(soucet) + (bezCeny ? ' (' + polozek(bezCeny) + ' bez ceny)' : '') : '') + '.'),
+    const volba = (ik, nadpis, popis, f, hl) => el('button', { class: 'volba' + (hl ? ' hlavni' : ''), type: 'button', disabled: prazdna, onclick: () => { zavri(); f(); } },
+      el('span', { class: 'ikona' }, ikona(ik)), el('span', null, el('b', null, nadpis), el('small', null, popis)));
+    okno('Ukončit objednávku „' + o.nazev + '“', [
+      el('p', { class: 'male' }, prazdna ? 'Objednávka je prázdná – můžeš ji jen zrušit.'
+        : polozek(d.polozky.length) + ', ' + J.ks(t.kusu) + (S.ja.ceny ? ', v nákupních cenách ' + J.kc(t.soucet) + (t.bezCeny ? ' (' + polozek(t.bezCeny) + ' bez ceny)' : '') : '') + '. Vyber, jak ji ukončit:'),
       volne.length ? el('div', { class: 'poznamka pozor' }, 'Není v Pohodě (půjde jako textový řádek): ', volne.map((p) => p.kod + ' ' + p.nazev).join('; ')) : null,
-      el('div', { class: 'poznamka' }, odesilani
-        ? 'Po uzavření už objednávku nejde měnit. Pomocník Pohoda ji založí jako vydanou objednávku u dodavatele ' + C.dodavatel.nazev + ' a zapíše sem její číslo.'
-        : 'Po uzavření už objednávku nejde měnit. Automatické odesílání do Pohody zatím není zapnuté – objednávka počká v „Čeká na Pohodu“, kde stáhneš XML pro ruční import.'),
-      el('div', { class: 'okno-pata' }, btn('Zpět', zavri),
-        btn('Uzavřít a odeslat do Pohody', () => { zavri(); akce(() => SB.rpc('nakup_uzavrit', { p_objednavka: o.id }), 'Objednávka uzavřena.'); }, 'hlavni'))]);
+      volba('pohoda', 'Odeslat do Pohody', odesilani
+        ? 'Pomocník Pohoda ji založí jako vydanou objednávku u ' + C.dodavatel.nazev + ' a zapíše sem číslo. Pak už nejde měnit, dokud nebude v archivu.'
+        : 'Automatické odesílání zatím není zapnuté – objednávka počká v „Čeká na Pohodu“, kde stáhneš XML pro ruční import.',
+        () => akce(() => SB.rpc('nakup_uzavrit', { p_objednavka: o.id }), 'Objednávka uzavřena.'), true),
+      volba('excel', 'Stáhnout Excel pro dodavatele', 'Objednávka se uzavře a přesune do archivu, kde ji jde dál upravovat.', () => uzavriStazenim(o, d, 'excel')),
+      volba('xml', 'Stáhnout XML pro Pohodu', 'Na ruční import do Pohody. Objednávka se uzavře a přesune do archivu.', () => uzavriStazenim(o, d, 'xml')),
+      el('div', { class: 'okno-pata' },
+        el('button', { class: 'odkaz cerveny', type: 'button', onclick: async () => {
+          if (await potvrd('Zrušit objednávku „' + o.nazev + '“?', el('p', null, 'Objednávka zmizí ze seznamu. Nic se nemaže – v databázi zůstane i s historií.'), 'Zrušit objednávku')) akce(() => SB.rpc('nakup_zrusit', { p_objednavka: o.id }), 'Objednávka zrušena.');
+        } }, 'Zrušit objednávku'),
+        el('span', { class: 'mezera' }),
+        btn('Zpět, neuzavírat', zavri))]);
   }
 
   function oknoRucne(o) {
@@ -670,7 +780,7 @@
     d.ceny.forEach((c) => { ceny[c.kod] = J.cenaNakupu(c); });
     const radky = d.pro_koho.map((k) => {
       const p = d.polozky.find((x) => x.id === k.polozka_id);
-      return p ? p.kod + ' ' + k.kusu + ' ks: ' + [k.jmeno, k.telefon, k.email, k.poznamka].filter(Boolean).join(', ') : '';
+      return p ? p.kod + ' ' + k.kusu + ' ks: ' + [k.jmeno, k.telefon, k.email, k.eshop ? 'e-shop ' + k.eshop : null, k.poznamka].filter(Boolean).join(', ') : '';
     }).filter(Boolean);
     const text = J.xmlObjednavky({ id: o.id, nazev: o.nazev, datum: J.iso(new Date()),
       poznamka: 'Objednávky V2 – ' + o.nazev + (radky.length ? '\nPro koho:\n' + radky.join('\n') : ''),
@@ -679,64 +789,58 @@
     if (!S.ja.ceny) hlaska('XML je bez nákupních cen – nemáš je zapnuté.');
   }
 
-  /* ---------- pro koho: rovnou v řádku, ukládá se samo (bez potvrzování) ---------- */
-  // „Novák 777 123 456 novak@x.cz“ → e-mail a telefon se poznají samy, zbytek je jméno
-  function rozeberZakaznika(text) {
-    let t = ' ' + String(text || '').replace(/[·•]/g, ' ') + ' ';
-    const mail = (t.match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+/) || [''])[0];
-    if (mail) t = t.replace(mail, ' ');
-    const tel = (t.match(/(\+?\d[\d ]{7,}\d)/) || [''])[0].trim();
-    if (tel) t = t.replace(tel, ' ');
-    return { jmeno: t.replace(/\s+/g, ' ').replace(/^[\s,;–-]+|[\s,;–-]+$/g, ''), telefon: tel, email: mail };
-  }
-  const textZakaznika = (x) => [x.jmeno, x.telefon, x.email, x.poznamka].filter(Boolean).join(' · ');
-  const textPole = (x) => [x.jmeno, x.telefon, x.email].filter(Boolean).join(' · ');   // poznámka zůstává zvlášť
+  /* ---------- pro koho: 4 políčka přímo v řádku, ukládá se samo (bez potvrzování) ---------- */
+  // jméno / firma, e-mail, telefon, objednávka z e-shopu – stačí kterékoli (majitel 5. 12.)
+  const POLE_ZAK = [['jmeno', 'Pro koho – jméno / firma', 120, 'text'], ['email', 'E-mail', 120, 'email'], ['telefon', 'Telefon', 40, 'tel'], ['eshop', 'Objednávka z e-shopu', 40, 'text']];
+  const textZakaznika = (x) => [x.jmeno, x.telefon, x.email, x.eshop ? 'e-shop ' + x.eshop : null, x.poznamka].filter(Boolean).join(' · ');
   let ukladaSe = 0;   // běžící automatická uložení „pro koho“ – mezitím se nepřekresluje
-  const stavZakaznika = (x) => x.stav === 'naskladneno' ? ramek('naskladněno', 'zel') : x.stav === 'vyrizeno' ? ramek('vyřízeno', 'sede') : null;
+  const stavZakaznika = (x) => x.stav === 'naskladneno' ? el('span', { class: 'stav-zak zel' }, 'naskladněno') : x.stav === 'vyrizeno' ? el('span', { class: 'stav-zak' }, 'vyřízeno') : null;
 
+  // vrací { pole: políčka do řádku, navic: poznámka a další zákazníci pod řádkem }
   function proKohoPole(p, pk, upravit) {
-    if (!S.ja.overeny) return pk.length || upravit ? el('div', { class: 'pro-koho slabe male' }, 'Pro koho uvidíš po odemknutí druhým heslem.') : null;
+    if (!S.ja.overeny) return { pole: el('div', { class: 'zak-zamceno' }, pk.length || upravit ? 'Pro koho uvidíš po odemknutí druhým heslem.' : ''), navic: null };
     const prvni = pk[0] || null, dalsi = pk.slice(1);
-    let id = prvni ? prvni.id : null, kusu = prvni ? prvni.kusu : null, ulozeny = prvni ? textPole(prvni) : '', fronta = Promise.resolve(), cas = null;
+    let id = prvni ? prvni.id : null, kusu = prvni ? prvni.kusu : null, fronta = Promise.resolve(), cas = null;
     const poznamka = prvni ? prvni.poznamka : null;
+    const otiskZ = (x) => JSON.stringify(POLE_ZAK.map(([k]) => String((x && x[k]) || '').trim()));
+    let ulozeny = otiskZ(prvni);
     const znacka = el('span', { class: 'ulozeno' });
-    const uloz = () => {
+    const pole = POLE_ZAK.map(([k, popis, max, typ]) => el('input', { type: typ, class: 'zak', maxlength: String(max), value: prvni ? prvni[k] || '' : '',
+      placeholder: upravit ? popis : '', title: popis, 'aria-label': popis, disabled: !upravit, autocomplete: 'off', spellcheck: 'false',
+      oninput: () => { clearTimeout(cas); znacka.textContent = ''; cas = setTimeout(uloz, 900); },
+      onchange: () => uloz(), onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } }));
+    const hodnoty = () => { const v = {}; POLE_ZAK.forEach(([k], i) => { v[k] = pole[i].value.trim(); }); return v; };
+    function uloz() {
       clearTimeout(cas);
       ukladaSe++;
       fronta = fronta.then(async () => {
-        const text = pole.value.trim();
-        if (text === ulozeny) return;
-        const z = rozeberZakaznika(text);
-        if (z.jmeno.length > 120 || z.telefon.length > 40 || z.email.length > 120) {
-          znacka.textContent = 'Neuloženo – jméno je moc dlouhé (nejvýš 120 znaků).'; znacka.className = 'ulozeno chyba'; return;
-        }
+        const v = hodnoty(), otisk = otiskZ(v);
+        if (otisk === ulozeny) return;
         znacka.textContent = 'Ukládám…'; znacka.className = 'ulozeno';
         try {
-          if (!text) {
+          if (!v.jmeno && !v.email && !v.telefon && !v.eshop) {
             if (id && !poznamka) { await SB.rpc('nakup_pro_koho_smaz', { p_id: id }); id = null; kusu = null; }
-            else if (id) await SB.rpc('nakup_pro_koho_uloz', { p_polozka: p.id, p_id: id, p_kusu: kusu, p_jmeno: null, p_telefon: null, p_email: null, p_poznamka: poznamka });
+            else if (id) await SB.rpc('nakup_pro_koho_uloz', { p_polozka: p.id, p_id: id, p_kusu: kusu, p_jmeno: null, p_telefon: null, p_email: null, p_poznamka: poznamka, p_eshop: null });
           } else {
             // nový zákazník = celé množství položky; u existujícího se počet kusů nemění
             if (!id) kusu = Math.max(1, Math.min(p.mnozstvi, 100000));
             const r = await SB.rpc('nakup_pro_koho_uloz', { p_polozka: p.id, p_id: id, p_kusu: kusu,
-              p_jmeno: z.jmeno, p_telefon: z.telefon, p_email: z.email, p_poznamka: poznamka });
+              p_jmeno: v.jmeno, p_telefon: v.telefon, p_email: v.email, p_poznamka: poznamka, p_eshop: v.eshop });
             if (r && r.id) id = r.id;
           }
-          ulozeny = text; znacka.textContent = 'Uloženo ✓'; znacka.className = 'ulozeno ok';
-        } catch (e) { znacka.textContent = 'Neuloženo – ' + e.message; znacka.className = 'ulozeno chyba'; }
+          ulozeny = otisk; znacka.textContent = 'Uloženo ✓'; znacka.className = 'ulozeno ok';
+        } catch (e) { chybUlozeni++; znacka.textContent = 'Neuloženo'; znacka.title = e.message; znacka.className = 'ulozeno chyba'; hlaska('Pro koho se neuložilo: ' + e.message, true); }
       }).finally(() => { ukladaSe--; if (!ukladaSe) zmenaOdJinud(); });
+    }
+    if (!upravit && !pk.length) return { pole: el('div', { class: 'zak-zamceno' }), navic: null };
+    return {
+      pole: el('div', { class: 'zak-pole' }, pole, el('span', { class: 'zak-stav' }, prvni ? stavZakaznika(prvni) : null, znacka)),
+      navic: poznamka || dalsi.length ? [
+        poznamka ? el('div', { class: 'male' }, 'Poznámka: ' + poznamka) : null,
+        dalsi.map((x) => el('div', { class: 'radek male' }, el('span', null, 'Další zákazník – ' + J.ks(x.kusu) + ': ' + textZakaznika(x)), stavZakaznika(x),
+          upravit ? el('button', { class: 'krizek', type: 'button', title: 'Smazat', 'aria-label': 'Smazat zákazníka',
+            onclick: () => akce(() => SB.rpc('nakup_pro_koho_smaz', { p_id: x.id })) }, '×') : null))] : null,
     };
-    const pole = el('input', { type: 'text', class: 'pro-koho-pole', maxlength: '260', value: ulozeny, disabled: !upravit,
-      placeholder: upravit ? 'Pro koho – jméno, telefon, e-mail (ukládá se samo)' : '', 'aria-label': 'Pro koho',
-      oninput: () => { clearTimeout(cas); znacka.textContent = ''; cas = setTimeout(uloz, 900); },
-      onchange: uloz, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } });
-    if (!upravit && !pk.length) return null;
-    return el('div', { class: 'pro-koho' },
-      el('div', { class: 'radek' }, pole, prvni ? stavZakaznika(prvni) : null, znacka),
-      poznamka ? el('div', { class: 'dalsi male' }, 'Poznámka: ' + poznamka) : null,
-      dalsi.map((x) => el('div', { class: 'radek dalsi' }, el('span', null, J.ks(x.kusu) + ': ' + textZakaznika(x)), stavZakaznika(x),
-        upravit ? el('button', { class: 'krizek', type: 'button', title: 'Smazat', 'aria-label': 'Smazat zákazníka',
-          onclick: () => akce(() => SB.rpc('nakup_pro_koho_smaz', { p_id: x.id })) }, '×') : null)));
   }
 
   async function oknoNaskladneno() {
@@ -753,7 +857,7 @@
         el('tbody', null, seznam.map((k) => el('tr', null,
           el('td', null, el('div', { class: 'kod' }, k.kod), k.nazev),
           el('td', null, (k.jmeno || '–') + ' · ' + J.ks(k.kusu), k.poznamka ? el('div', { class: 'male' }, k.poznamka) : null),
-          el('td', null, k.telefon || '', k.telefon && k.email ? el('br') : null, k.email || ''),
+          el('td', null, [k.telefon, k.email, k.eshop ? 'e-shop ' + k.eshop : null].filter(Boolean).map((x, i) => [i ? el('br') : null, x])),
           el('td', null, J.mnoz(k.prislo) + ' z ' + J.mnoz(k.objednano_ks) + ' objednaných', el('div', { class: 'male' }, J.kdy(k.naskladneno_at, S.prehled.ted))),
           el('td', null, k.objednaval || '', el('div', { class: 'male' }, k.objednavka + (k.cislo_pohoda ? ' · č. ' + k.cislo_pohoda : ''))),
           el('td', { class: 'c' }, btn('Vyřízeno', async () => { try { await SB.rpc('nakup_vyrizeno', { p_id: k.id }); await nacti(); oknoNaskladneno(); } catch (e) { hlaska(e.message, true); } }, 'maly')))))))]
